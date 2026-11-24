@@ -72,7 +72,7 @@ $prop_fields = ($list) ? $list->getSummaryFields() : array();
 <?php
 if ($prop_fields) {
     foreach ($prop_fields as $F) { ?>
-            <th><?php echo $F->getLocal('label'); ?></th>
+            <th><?php echo Format::htmlchars($F->getLocal('label')); ?></th>
 <?php
     }
 } ?>

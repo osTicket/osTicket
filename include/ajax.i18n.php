@@ -83,7 +83,7 @@ class i18nAjaxAPI extends AjaxController {
                     continue;
                 $phrases[$lang] = CustomDataTranslation::create(array(
                     'lang'          => $lang,
-                    'text'          => $phrase,
+                    'text'          => trim(Format::sanitize($phrase)),
                     'object_hash'   => $tag,
                     'type'          => 'phrase',
                     'agent_id'      => $thisstaff->getId(),
