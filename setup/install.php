@@ -30,6 +30,17 @@ $wizard['logo']='logo.png';
 $wizard['menu']=array(__('Installation Guide')=>'https://docs.osticket.com/en/latest/Getting%20Started/Installation.html',
         __('Get Professional Help')=>'https://osticket.com/support');
 
+// Do not process installer POST steps after the helpdesk has been installed.
+if ($_POST && $installer->config_exists()
+        && ($installedConfig = file_get_contents($installer->getConfigFile()))
+        && preg_match("/define\('OSTINSTALLED',TRUE\)\;/i", $installedConfig)) {
+    $inc = 'file-unclean.inc.php';
+    require(INC_DIR.'header.inc.php');
+    require(INC_DIR.$inc);
+    require(INC_DIR.'footer.inc.php');
+    exit;
+}
+
 if($_POST && $_POST['s']) {
     $errors = array();
     $_SESSION['ost_installer']['s']=$_POST['s'];

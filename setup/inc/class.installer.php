@@ -289,12 +289,12 @@ class Installer extends SetupWizard {
         //Rewrite the config file - MUST be done last to allow for installer recovery.
         $configFile = strtr($configFile, array(
             "define('OSTINSTALLED',FALSE);" => "define('OSTINSTALLED',TRUE);",
-            '%ADMIN-EMAIL' => $vars['admin_email'],
-            '%CONFIG-DBHOST' => $vars['dbhost'],
-            '%CONFIG-DBNAME' => $vars['dbname'],
-            '%CONFIG-DBUSER' => $vars['dbuser'],
-            '%CONFIG-DBPASS' => $vars['dbpass'],
-            '%CONFIG-PREFIX' => $vars['prefix'],
+            '%ADMIN-EMAIL' => addcslashes($vars['admin_email'], "\\'"),
+            '%CONFIG-DBHOST' => addcslashes($vars['dbhost'], "\\'"),
+            '%CONFIG-DBNAME' => addcslashes($vars['dbname'], "\\'"),
+            '%CONFIG-DBUSER' => addcslashes($vars['dbuser'], "\\'"),
+            '%CONFIG-DBPASS' => addcslashes($vars['dbpass'], "\\'"),
+            '%CONFIG-PREFIX' => addcslashes($vars['prefix'], "\\'"),
             '%CONFIG-SIRI' => Misc::randCode(32),
         ));
         if (!$fp || !ftruncate($fp,0) || !fwrite($fp,$configFile)) {
