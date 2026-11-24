@@ -1516,6 +1516,9 @@ class ClientAcctConfirmationTokenBackend extends UserAuthenticationBackend {
             return false;
         elseif (!($id = $_config->get($_GET['token'])))
             return false;
+        elseif (!($ts = $_config->lastModified($_GET['token']))
+                || ($ost->getConfig()->getPwResetWindow() < (time() - strtotime($ts))))
+            return false;
         elseif (!($acct = ClientAccount::lookup(array('user_id'=>substr($id,1))))
                 || !$acct->getId()
                 || $id != 'c'.$acct->getUserId()
