@@ -46,6 +46,10 @@ class mPDFWithLocalImages extends Mpdf {
     function WriteHtml($html, $sub = 0, $init = true, $close = true) {
         static $filenumber = 1;
         $args = func_get_args();
+        // mPDF processes CSS imports before it can reject unsafe streams.
+        $html = str_ireplace('@import', '@ import', $html);
+        $html = preg_replace('/<(?:base|link)\b[^>]*>/i', '', $html);
+        $this->whitelistStreamWrappers = array();
         $self = $this;
         $images = $cids = array();
         // Try and get information for all the files in one query
