@@ -24,8 +24,11 @@ class DynamicFormsAjaxAPI extends AjaxController {
         if ($_GET || isset($_SESSION[':form-data'])) {
             if (!is_array($_SESSION[':form-data']))
                 $_SESSION[':form-data'] = array();
+            $data = $_GET;
+            unset($data['ticketId'], $data['taskId'], $data['eid'],
+                $data['timestamp'], $data['tid'], $data['type']);
             $_SESSION[':form-data'] = array_merge($_SESSION[':form-data'],
-                    Format::htmlchars($_GET));
+                    Format::htmlchars($data));
         }
 
         foreach ($topic->getForms() as $form) {

@@ -4543,9 +4543,18 @@ implements RestrictedAccess, Threadable, Searchable {
         }
 
         //check to see if ticket was created from a thread
-        if ($_SESSION[':form-data']['ticketId'] || $_SESSION[':form-data']['taskId']) {
-          $oldTicket = Ticket::lookup($_SESSION[':form-data']['ticketId']);
-          $oldTask = Task::lookup($_SESSION[':form-data']['taskId']);
+        $oldTicket = $oldTask = null;
+        if ($thisstaff && !strcasecmp($origin, 'staff')) {
+          if ($_SESSION[':form-data']['ticketId']
+                  && ($source = Ticket::lookup($_SESSION[':form-data']['ticketId']))
+                  && $source->checkStaffPerm($thisstaff))
+              $oldTicket = $source;
+          elseif ($_SESSION[':form-data']['taskId']
+                  && ($source = Task::lookup($_SESSION[':form-data']['taskId']))
+                  && $source->checkStaffPerm($thisstaff))
+              $oldTask = $source;
+        }
+        if ($oldTicket || $oldTask) {
 
           //add internal note to new ticket.
           //New ticket should have link to old task/ticket:
