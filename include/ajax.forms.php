@@ -111,6 +111,38 @@ class DynamicFormsAjaxAPI extends AjaxController {
         if (!$ent)
             Http::response(404, 'Answer not found');
 
+        $entry = $ent->getEntry();
+        if (!$entry)
+            Http::response(404, 'Answer not found');
+
+        if ($entry->object_type == 'C') {
+            $allowed = $thisstaff->isAdmin();
+        } else {
+            $owner = ObjectModel::lookup(
+                $entry->object_id, $entry->object_type);
+            if (!$owner)
+                Http::response(404, 'Answer not found');
+
+            switch ($entry->object_type) {
+            case ObjectModel::OBJECT_TYPE_TICKET:
+                $allowed = $owner->checkStaffPerm($thisstaff, Ticket::PERM_EDIT);
+                break;
+            case ObjectModel::OBJECT_TYPE_TASK:
+                $allowed = $owner->checkStaffPerm($thisstaff, Task::PERM_EDIT);
+                break;
+            case ObjectModel::OBJECT_TYPE_USER:
+                $allowed = $thisstaff->hasPerm(User::PERM_EDIT);
+                break;
+            case ObjectModel::OBJECT_TYPE_ORG:
+                $allowed = $thisstaff->hasPerm(Organization::PERM_EDIT);
+                break;
+            default:
+                $allowed = false;
+            }
+        }
+        if (!$allowed)
+            Http::response(403, 'Permission Denied');
+
         $ent->delete();
     }
 
