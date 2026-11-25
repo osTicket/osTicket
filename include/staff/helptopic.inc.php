@@ -194,7 +194,7 @@ $info=Format::htmlchars(($errors && $_POST)?$_POST:$info, true);
 <?php foreach (Sequence::objects() as $s) { ?>
                 <option value="<?php echo $s->id; ?>" <?php
                     if ($info['sequence_id'] == $s->id) echo $selected;
-                    ?>><?php echo $s->name; ?></option>
+                    ?>><?php echo Format::htmlchars($s->name); ?></option>
 <?php } ?>
                 </select>
                 <button class="action-button pull-right" onclick="javascript:

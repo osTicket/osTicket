@@ -65,6 +65,11 @@ class SequenceAjaxAPI extends AjaxController {
         $valid = true;
         if ($_POST) {
             foreach ($_POST['seq'] as $id=>$info) {
+                if (isset($info['name'])) {
+                    if (!is_string($info['name'])
+                            || !($info['name'] = trim(Format::sanitize($info['name'], true))))
+                        Http::response(422, 'Sequence name is required');
+                }
                 if (strpos($id, 'new-') === 0) {
                     unset($info['id']);
                     $sequences[] = new Sequence($info);
