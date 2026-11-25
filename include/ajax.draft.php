@@ -7,6 +7,10 @@ require_once(INCLUDE_DIR.'class.file.php');
 
 class DraftAjaxAPI extends AjaxController {
 
+    private static function isClientNamespace($namespace) {
+        return strncasecmp($namespace, 'ticket.client.', 14) === 0;
+    }
+
     static function _createDraft($vars) {
         if (false === ($vars['body'] = self::_findDraftBody($_POST)))
             return JsonDataEncoder::encode(array(
@@ -147,6 +151,8 @@ class DraftAjaxAPI extends AjaxController {
     function createDraftClient($namespace) {
         global $thisclient;
 
+        if (!self::isClientNamespace($namespace))
+            Http::response(404, "Draft not found");
         if (!$thisclient && substr($namespace, -12) != substr(session_id(), -12))
             Http::response(403, "Valid session required");
 
@@ -160,6 +166,8 @@ class DraftAjaxAPI extends AjaxController {
     function getDraftClient($namespace) {
         global $thisclient;
 
+        if (!self::isClientNamespace($namespace))
+            Http::response(404, "Draft not found");
         if ($thisclient) {
             try {
                 $draft = Draft::lookupByNamespaceAndStaff($namespace,
@@ -188,6 +196,8 @@ class DraftAjaxAPI extends AjaxController {
 
         if (!($draft = Draft::lookup($id)))
             Http::response(205, "Draft not found. Create one first");
+        elseif (!self::isClientNamespace($draft->getNamespace()))
+            Http::response(404, "Draft not found");
         // Check the owning client-id (for logged-in users), and the
         // session_id() for others
         elseif ($thisclient) {
@@ -207,6 +217,8 @@ class DraftAjaxAPI extends AjaxController {
 
         if (!($draft = Draft::lookup($id)))
             Http::response(205, "Draft not found. Create one first");
+        elseif (!self::isClientNamespace($draft->getNamespace()))
+            Http::response(404, "Draft not found");
         elseif ($thisclient) {
             if ($draft->getStaffId() != $thisclient->getId())
                 Http::response(404, "Draft not found");
@@ -224,6 +236,8 @@ class DraftAjaxAPI extends AjaxController {
 
         if (!($draft = Draft::lookup($id)))
             Http::response(205, "Draft not found. Create one first");
+        elseif (!self::isClientNamespace($draft->getNamespace()))
+            Http::response(404, "Draft not found");
         elseif ($thisclient) {
             if ($draft->getStaffId() != $thisclient->getId())
                 Http::response(404, "Draft not found");
@@ -239,6 +253,8 @@ class DraftAjaxAPI extends AjaxController {
     function uploadInlineImageEarlyClient($namespace) {
         global $thisclient;
 
+        if (!self::isClientNamespace($namespace))
+            Http::response(404, "Draft not found");
         if (!$thisclient && substr($namespace, -12) != substr(session_id(), -12))
             Http::response(403, "Valid session required");
 
@@ -258,6 +274,8 @@ class DraftAjaxAPI extends AjaxController {
 
         if (!$thisstaff)
             Http::response(403, "Login required for draft creation");
+        if (self::isClientNamespace($namespace))
+            Http::response(404, "Draft not found");
 
         $vars = array(
             'namespace' => $namespace,
@@ -271,6 +289,8 @@ class DraftAjaxAPI extends AjaxController {
 
         if (!$thisstaff)
             Http::response(403, "Login required for draft creation");
+        if (self::isClientNamespace($namespace))
+            Http::response(404, "Draft not found");
         try {
             $draft = Draft::lookupByNamespaceAndStaff($namespace,
                 $thisstaff->getId());
@@ -289,6 +309,8 @@ class DraftAjaxAPI extends AjaxController {
             Http::response(403, "Login required for image upload");
         elseif (!($draft = Draft::lookup($id)))
             Http::response(205, "Draft not found. Create one first");
+        elseif (self::isClientNamespace($draft->getNamespace()))
+            Http::response(404, "Draft not found");
         elseif ($draft->getStaffId() != $thisstaff->getId())
             Http::response(404, "Draft not found");
 
@@ -302,6 +324,8 @@ class DraftAjaxAPI extends AjaxController {
             Http::response(403, "Login required for image upload");
         elseif (!($draft = Draft::lookup($draft_id)))
             Http::response(205, "Draft not found. Create one first");
+        elseif (self::isClientNamespace($draft->getNamespace()))
+            Http::response(404, "Draft not found");
         elseif ($draft->getStaffId() != $thisstaff->getId())
             Http::response(404, "Draft not found");
 
@@ -313,6 +337,8 @@ class DraftAjaxAPI extends AjaxController {
 
         if (!$thisstaff)
             Http::response(403, "Login required for image upload");
+        if (self::isClientNamespace($namespace))
+            Http::response(404, "Draft not found");
 
         $draft = Draft::create(array(
             'namespace' => $namespace,
@@ -331,6 +357,8 @@ class DraftAjaxAPI extends AjaxController {
             Http::response(403, "Login required for draft edits");
         elseif (!($draft = Draft::lookup($id)))
             Http::response(205, "Draft not found. Create one first");
+        elseif (self::isClientNamespace($draft->getNamespace()))
+            Http::response(404, "Draft not found");
         elseif ($draft->getStaffId() != $thisstaff->getId())
             Http::response(404, "Draft not found");
 
