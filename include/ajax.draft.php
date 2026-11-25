@@ -4,6 +4,7 @@ if(!defined('INCLUDE_DIR')) die('!');
 
 require_once(INCLUDE_DIR.'class.draft.php');
 require_once(INCLUDE_DIR.'class.file.php');
+require_once(INCLUDE_DIR.'class.canned.php');
 
 class DraftAjaxAPI extends AjaxController {
 
@@ -371,9 +372,21 @@ class DraftAjaxAPI extends AjaxController {
         if (!$thisstaff)
             Http::response(403, "Login required for file queries");
 
+        $canned = Canned::objects()->filter(['isenabled' => true]);
+        if (!$thisstaff->hasPerm(Dept::PERM_DEPT)) {
+            $depts = $thisstaff->getDepts();
+            $depts[] = 0;
+            $canned->filter(['dept_id__in' => $depts]);
+        }
+
         $search = Q::any([
             Q::all([
-                'attachments__type__in' => array('C', 'F', 'T', 'P'),
+                'attachments__type__in' => array('F', 'T', 'P'),
+                'attachments__inline' => 1,
+            ]),
+            Q::all([
+                'attachments__type' => 'C',
+                'attachments__object_id__in' => $canned->values_flat('canned_id'),
                 'attachments__inline' => 1,
             ]),
             'ft' => 'L',
