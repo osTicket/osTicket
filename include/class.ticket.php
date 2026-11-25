@@ -2497,66 +2497,142 @@ implements RestrictedAccess, Threadable, Searchable {
         return true;
     }
 
+    // Explicit unlink is supported only for visually linked tickets.
+    // Permission follows the ticket being managed: a parent may detach all
+    // children, while an authorized child may detach without parent access.
+    function checkStaffUnlinkPerm($staff) {
+        return ($this->isParent() || $this->isChild())
+            && $this->getMergeType() == 'visual'
+            && $this->checkStaffPerm($staff, self::PERM_LINK);
+    }
+
+    // Validate every requested unlink before changing ticket relationships.
+    static function unlinkAuthorized($ids, $staff) {
+        if (!is_array($ids) || !$ids)
+            return false;
+
+        $targets = array();
+        foreach ($ids as $key => $value) {
+            if (!is_numeric($key) || !(is_string($value) || is_int($value))
+                    || !ctype_digit((string) $value) || (int) $value < 1
+                    || !($ticket = self::lookup($value)))
+                return false;
+            $targets[$ticket->getId()] = $ticket;
+        }
+
+        $toUnlink = array();
+        foreach ($targets as $ticket) {
+            // An authorized parent operation already covers its children.
+            if ($ticket->isChild() && isset($targets[$ticket->getPid()]))
+                continue;
+            if (!$ticket->checkStaffUnlinkPerm($staff))
+                return false;
+            $toUnlink[] = $ticket;
+        }
+
+        foreach ($toUnlink as $ticket)
+            $ticket->unlink();
+        return true;
+    }
+
+    // Resolve and authorize all tickets before manageMerge mutates any of them.
+    // UI title and merge mode must describe the same requested operation.
+    static function prepareMergeTickets($options, $staff) {
+        if (!is_array($options) || !isset($options['title'], $options['combine'], $options['tids'])
+                || !is_array($options['tids']) || count($options['tids']) < 2)
+            return false;
+
+        $title = $options['title'];
+        $combine = $options['combine'];
+        if (!is_string($title) || ($title !== 'link' && $title !== 'merge')
+                || !(is_string($combine) || is_int($combine)))
+            return false;
+        $mode = (string) $combine;
+        if (($title == 'link' && $mode !== '2')
+                || ($title == 'merge' && !in_array($mode, array('0', '1'), true)))
+            return false;
+
+        $permission = $title == 'link' ? self::PERM_LINK : self::PERM_MERGE;
+        $resolved = array();
+        $seen = array();
+        foreach ($options['tids'] as $number) {
+            if (!(is_string($number) || is_int($number))
+                    || !strlen(trim((string) $number))
+                    || !($ticket = self::lookupByNumber($number))
+                    || isset($seen[$ticket->getId()])
+                    || !$ticket->checkStaffPerm($staff, $permission))
+                return false;
+            // Existing merges must remain under their original parent.
+            if ($ticket->getMergeType() != 'visual') {
+                if ($title === 'link')
+                    return false;
+                if ($ticket->isParent() && $resolved)
+                    return false;
+                if ($ticket->isChild() && (!$resolved
+                        || !$resolved[0]->isParent()
+                        || $resolved[0]->getMergeType() == 'visual'
+                        || $ticket->getPid() != $resolved[0]->getId()))
+                    return false;
+            }
+            $seen[$ticket->getId()] = true;
+            $resolved[] = $ticket;
+        }
+        if ($title == 'merge' && !empty($options['delete-child'])) {
+            foreach (array_slice($resolved, 1) as $child) {
+                if (!$child->checkStaffPerm($staff, self::PERM_DELETE))
+                    return false;
+            }
+        }
+        return $resolved;
+    }
     static function manageMerge($tickets) {
         global $thisstaff;
+        // An explicit removal does not change the type of the other tickets.
+        if (!empty($tickets['dtids']))
+            return self::unlinkAuthorized($tickets['dtids'], $thisstaff);
 
-        $permission = ($tickets['title'] && $tickets['title'] == 'link') ? (Ticket::PERM_LINK) : (Ticket::PERM_MERGE);
-        $eventName = ($tickets['title'] && $tickets['title'] == 'link') ? 'linked' : 'merged';
-        //see if any tickets should be unlinked
-        if ($tickets['dtids']) {
-            foreach($tickets['dtids'] as $key => $value) {
-                if (is_numeric($key) && $ticket = Ticket::lookup($value))
+        if (!($ticketObjects = self::prepareMergeTickets($tickets, $thisstaff)))
+            return false;
+
+        $eventName = $tickets['title'] == 'link' ? 'linked' : 'merged';
+        $parent = null;
+        $changeParent = false;
+        foreach ($ticketObjects as $key => $ticket) {
+            if ($key == 0)
+                $parent = $ticket;
+            //changing from link to merge
+            if (($ticket->isParent() || $ticket->isChild()) &&
+                 $ticket->getMergeType() == 'visual' && $tickets['combine'] != 2 ||
+                ($tickets['combine'] == 2 && !$parent->isParent() && $parent->isChild())) { //changing link parent
                     $ticket->unlink();
+                    $changeParent = true;
             }
-            return true;
-        } elseif ($tickets['tids']) { //see if any tickets should be merged
-            $ticketObjects = array();
-            foreach($tickets['tids'] as $key => $value) {
-                if ($ticket = Ticket::lookupByNumber($value)) {
-                    $ticketObjects[] = $ticket;
-                    if (!$ticket->checkStaffPerm($thisstaff, $permission) && !$ticket->getThread()->isReferred())
-                       return false;
-
-                    if ($key == 0)
-                        $parent = $ticket;
-                    //changing from link to merge
-                    if (($ticket->isParent() || $ticket->isChild()) &&
-                         $ticket->getMergeType() == 'visual' && $tickets['combine'] != 2 ||
-                        ($tickets['combine'] == 2 && !$parent->isParent() && $parent->isChild())) { //changing link parent
-                            $ticket->unlink();
-                            $changeParent = true;
-                    }
-
-                    if ($ticket->getMergeType() == 'visual') {
-                        $ticket->setSort($key);
-                        $ticket->save();
-                    }
-
-                    if ($parent && $parent->getId() != $ticket->getId()) {
-                        if (($changeParent) || ($parent->isParent() && $ticket->getMergeType() == 'visual' && !$ticket->isChild()) || //adding to link/merge
-                           (!$parent->isParent() && !$ticket->isChild())) { //creating fresh link/merge
-                               $parent->logEvent($eventName, array('ticket' => sprintf('Ticket #%s', $ticket->getNumber()),  'id' => $ticket->getId()));
-                               $ticket->logEvent($eventName, array('ticket' => sprintf('Ticket #%s', $parent->getNumber()),  'id' => $parent->getId()));
-                               if ($ticket->getPid() != $parent->getId())
-                                   $ticket->setPid($parent->getId());
-                               $parent->setMergeType($tickets['combine'], true);
-                               $ticket->setMergeType($tickets['combine']);
-
-                               //referrals for merged tickets
-                               if ($parent->getDeptId() != ($ticketDeptId = $ticket->getDeptId()) && $tickets['combine'] != 2) {
-                                   $refDept = $ticket->getDept();
-                                   $parent->getThread()->refer($refDept);
-                                   $evd = array('dept' => $ticketDeptId);
-                                   $parent->logEvent('referred', $evd);
-                               }
-                        }
-                    //switch between combine and separate
-                    } elseif ($parent->isParent() && $ticket->getMergeType() != 'visual' && $parent->getId() != $ticket->getId()) {
-                        $ticket->setMergeType($tickets['combine']);
-                    } elseif ($parent->isParent() && $ticket->getMergeType() != 'visual' && $parent->getId() == $ticket->getId())
-                        $parent->setMergeType($tickets['combine'], true);
+            if ($ticket->getMergeType() == 'visual') {
+                $ticket->setSort($key);
+                $ticket->save();
+            }
+            if ($parent && $parent->getId() != $ticket->getId()) {
+                if (($changeParent) || ($parent->isParent() && $ticket->getMergeType() == 'visual' && !$ticket->isChild()) || //adding to link/merge
+                   (!$parent->isParent() && !$ticket->isChild())) { //creating fresh link/merge
+                       $parent->logEvent($eventName, array('ticket' => sprintf('Ticket #%s', $ticket->getNumber()),  'id' => $ticket->getId()));
+                       $ticket->logEvent($eventName, array('ticket' => sprintf('Ticket #%s', $parent->getNumber()),  'id' => $parent->getId()));
+                       if ($ticket->getPid() != $parent->getId())
+                           $ticket->setPid($parent->getId());
+                       $parent->setMergeType($tickets['combine'], true);
+                       $ticket->setMergeType($tickets['combine']);
+                       //referrals for merged tickets
+                       if ($parent->getDeptId() != ($ticketDeptId = $ticket->getDeptId()) && $tickets['combine'] != 2) {
+                           $refDept = $ticket->getDept();
+                           $parent->getThread()->refer($refDept);
+                           $evd = array('dept' => $ticketDeptId);
+                           $parent->logEvent('referred', $evd);
+                       }
                 }
-            }
+            //switch between combine and separate
+            } elseif ($parent->isParent() && $ticket->getMergeType() != 'visual' && $parent->getId() != $ticket->getId()) {
+                $ticket->setMergeType($tickets['combine']);
+            } elseif ($parent->isParent() && $ticket->getMergeType() != 'visual' && $parent->getId() == $ticket->getId())
+                $parent->setMergeType($tickets['combine'], true);
         }
         return $ticketObjects;
     }

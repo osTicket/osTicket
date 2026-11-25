@@ -465,17 +465,21 @@ class TicketsAjaxAPI extends AjaxController {
 
     function updateMerge($ticket_id) {
         global $thisstaff;
+        if (!$thisstaff)
+            Http::response(403, 'Login required');
+        if (!($source = Ticket::lookup($ticket_id)))
+            Http::response(404, 'No such ticket');
+        if (!$source->checkStaffPerm($thisstaff))
+            Http::response(403, 'Permission denied');
 
         $info = array();
         $errors = array();
 
-        if ($_POST['dtids']) {
-            foreach($_POST['dtids'] as $key => $value) {
-                if (is_numeric($key) && $ticket = Ticket::lookup($value))
-                    $ticket->unlink();
-            }
+        if (!empty($_POST['dtids'])) {
+            if (!Ticket::unlinkAuthorized($_POST['dtids'], $thisstaff))
+                Http::response(403, 'Permission denied');
             Http::response(201, 'Successfully managed');
-        } elseif ($_POST['tids']) {
+        } elseif (!empty($_POST['tids'])) {
             if ($parent = Ticket::merge($_POST))
                 Http::response(201, 'Successfully managed');
             else
@@ -1034,8 +1038,16 @@ class TicketsAjaxAPI extends AjaxController {
             $tickets = array();
             $title = strpos($_SERVER['PATH_INFO'], 'link') !== false ? 'link' : 'merge';
             $eventName = ($title && $title == 'link') ? 'linked' : 'merged';
-            $permission = ($title && $title == 'link') ? (Ticket::PERM_LINK) : (Ticket::PERM_MERGE);
-            $hasPermission = array();
+            $permission = ($title && $title == 'link') ? Ticket::PERM_LINK : Ticket::PERM_MERGE;
+            // Validate selections before rendering ticket details in the dialog.
+            if (!$ticketIds)
+                Http::response(400, 'No tickets selected');
+            foreach ($ticketIds as $id) {
+                if (!ctype_digit((string) $id) || (int) $id < 1
+                        || !($selected = Ticket::lookup($id))
+                        || !$selected->checkStaffPerm($thisstaff, $permission))
+                    Http::response(403, 'Permission denied');
+            }
             $parent = false;
 
             $tickets = Ticket::objects()
@@ -1045,8 +1057,6 @@ class TicketsAjaxAPI extends AjaxController {
                 list($ticket_id, $flags, $dept_id, $ticket_pid) = $ticket;
                 $mergeType = Ticket::getMergeTypeByFlag($flags);
                 $isParent = Ticket::isParentStatic($flags);
-                $role = $thisstaff->getRole($dept_id);
-                $hasPermission[] = $role->hasPerm($permission);
 
                 if (!$ticket)
                     continue;
@@ -1100,15 +1110,7 @@ class TicketsAjaxAPI extends AjaxController {
                  ->order_by($expr ?: 'sort');
             $ticket = Ticket::lookup($parent[0] ?: $ticket[0]);
 
-            // Generic permission check.
-            if (in_array(false, $hasPermission) && !$ticket->getThread()->isReferred()) {
-                $info['error'] = sprintf(
-                        __('You do not have permission to %1$s %2$s'),
-                        __($title),
-                        _N('the selected Ticket', 'the selected Tickets', $count));
-                $info = array_merge($info, Format::htmlchars($_POST));
-            } else
-                $info['action'] = sprintf('#tickets/%s/merge', $ticket->getId());
+            $info['action'] = sprintf('#tickets/%s/merge', $ticket->getId());
             break;
         case 'claim':
             $w = 'me';
