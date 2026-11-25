@@ -87,6 +87,13 @@ class TicketApiController extends ApiController {
         //Validate attachments: Do error checking... soft fail - set the error and pass on the request.
         if (isset($data['attachments']) && is_array($data['attachments'])) {
             foreach($data['attachments'] as &$file) {
+                // API clients supply content, not internal storage metadata or
+                // callbacks. Preserve server-created email attachment callbacks.
+                if (in_array(strtolower($format), array('xml', 'json')))
+                    $file = array_intersect_key($file, array_flip(array(
+                        'name', 'type', 'data', 'encoding'
+                    )));
+
                 if ($file['encoding'] && !strcasecmp($file['encoding'], 'base64')) {
                     if(!($file['data'] = base64_decode($file['data'], true)))
                         $file['error'] = sprintf(__('%s: Poorly encoded base64 data'),
