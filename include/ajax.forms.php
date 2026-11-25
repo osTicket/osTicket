@@ -52,11 +52,20 @@ class DynamicFormsAjaxAPI extends AjaxController {
     }
 
     function getFieldConfiguration($field_id) {
+        global $thisstaff;
+
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Access Denied');
+
         $field = DynamicFormField::lookup($field_id);
         include(STAFFINC_DIR . 'templates/dynamic-field-config.tmpl.php');
     }
 
     function saveFieldConfiguration($field_id) {
+        global $thisstaff;
+
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Access Denied');
 
         if (!($field = DynamicFormField::lookup($field_id)))
             Http::response(404, 'No such field');
