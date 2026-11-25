@@ -54,8 +54,8 @@ class SequenceAjaxAPI extends AjaxController {
     function manage() {
         global $thisstaff;
 
-        if (!$thisstaff)
-            Http::response(403, 'Login required');
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Permission denied');
 
         $sequences = Sequence::objects()->all();
         $info = array(
