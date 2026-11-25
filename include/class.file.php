@@ -1034,15 +1034,30 @@ FileStorageBackend::register('D', 'AttachmentChunkedData');
  * This class provides an interface for files attached on the filesystem in
  * versions previous to v1.7. The upgrader will keep the attachments on the
  * disk where they were and write the path into the `attrs` field of the
- * %file table. This module will continue to serve those files until they
- * are migrated with the `file` cli app
+ * %file table. This module retains CLI access to those files for migration
+ * with the `file` app.
  */
 class OneSixAttachments extends FileStorageBackend {
     static $desc = "upload_dir folder (from osTicket v1.6)";
     static $private = true;
+    var $filename;
+
+    function getFilename() {
+        // Legacy files are available only to CLI file operations.
+        if (PHP_SAPI !== 'cli' || isset($_SERVER['REQUEST_METHOD']))
+            throw new IOException('Legacy attachments require CLI migration');
+        if ($this->filename)
+            return $this->filename;
+
+        $filename = $this->meta->attrs;
+        if (!is_string($filename) || !$filename
+                || strpos($filename, "\0") !== false)
+            throw new IOException('Legacy attachment path is not allowed');
+        return $this->filename = $filename;
+    }
 
     function read($bytes=32768, $offset=false) {
-        $filename = $this->meta->attrs;
+        $filename = $this->getFilename();
         if (!$this->fp)
             $this->fp = @fopen($filename, 'rb');
         if (!$this->fp)
@@ -1055,7 +1070,7 @@ class OneSixAttachments extends FileStorageBackend {
     }
 
     function passthru() {
-        $filename = $this->meta->attrs;
+        $filename = $this->getFilename();
         if (($status = @readfile($filename)) === false)
             throw new IOException($filename.': Unable to read from file');
         return $status;
@@ -1070,12 +1085,14 @@ class OneSixAttachments extends FileStorageBackend {
     }
 
     function unlink() {
-        $filename = $this->meta->attrs;
+        try {
+            $filename = $this->getFilename();
+        }
+        catch (IOException $e) {
+            return false;
+        }
         if (!@unlink($filename))
-            throw new IOException($filename.': Unable to delete file');
-        // Drop usage of the `attrs` field
-        $this->meta->attrs = null;
-        $this->meta->save();
+            throw new IOException('Unable to delete legacy attachment');
         return true;
     }
 }
