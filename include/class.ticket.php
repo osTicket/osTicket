@@ -4058,6 +4058,17 @@ implements RestrictedAccess, Threadable, Searchable {
             $alertstaff=true) {
         global $ost, $cfg, $thisstaff;
 
+        if (!strcasecmp($origin, 'web')) {
+            unset($vars['staffId'], $vars['teamId'], $vars['assignId'],
+                $vars['statusId'], $vars['slaId'], $vars['priorityId'],
+                $vars['cannedResponseId'], $vars['ccs'],
+                $vars['source'], $vars['ip'], $vars['ip_address'],
+                $vars['autorespond'], $vars['mailflags'], $vars['system_emails'],
+                $vars['reply-to'], $vars['recipients'], $vars['to-email-id'],
+                $vars['poster'], $vars['flags'], $vars['pid'],
+                $vars['thread_entry_recipients'], $vars['attachments']);
+        }
+
         // Don't enforce form validation for email
         $field_filter = function($type) use ($origin) {
             return function($f) use ($origin, $type) {
@@ -4093,6 +4104,9 @@ implements RestrictedAccess, Threadable, Searchable {
         // Create and verify the dynamic form entry for the new ticket
         $form = TicketForm::getNewInstance();
         $form->setSource($vars);
+        if (!strcasecmp($origin, 'web')
+                && !$form->getField('message')->isAttachmentsEnabled())
+            unset($vars['files']);
 
         // If submitting via email or api, ensure we have a subject and such
         if (!in_array(strtolower($origin), array('web', 'staff'))) {

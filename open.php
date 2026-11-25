@@ -25,6 +25,7 @@ if ($_POST) {
         require_once 'secure.inc.php';
 
     $vars = $_POST;
+    unset($vars['uid']);
     $vars['deptId']=$vars['emailId']=0; //Just Making sure we don't accept crap...only topicId is expected.
     if ($thisclient) {
         $vars['uid']=$thisclient->getId();
