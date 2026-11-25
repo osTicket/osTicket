@@ -125,6 +125,8 @@ class ThreadAjaxAPI extends AjaxController {
                 || !$object->checkStaffPerm($thisstaff))
             Http::response(405, 'No such thread');
 
+        if (!$thisstaff->hasPerm(User::PERM_EDIT))
+            Http::response(403, 'Permission Denied');
 
         if (!($c=Collaborator::lookup(array(
                             'id' => $cid,

@@ -329,6 +329,8 @@ class TicketsAjaxAPI extends AjaxController {
                 || !$ticket->checkStaffPerm($thisstaff)
                 || !($user = User::lookup($ticket->getOwnerId())))
             Http::response(404, 'No such ticket/user');
+        if (!$thisstaff->hasPerm(User::PERM_EDIT))
+            Http::response(403, 'Permission Denied');
 
         $errors = array();
         if($user->updateInfo($_POST, $errors, true))
