@@ -181,9 +181,8 @@ class TasksAjaxAPI extends AjaxController {
     function preview($tid) {
         global $thisstaff;
 
-        // No perm. check -- preview allowed for staff
-        // XXX: perhaps force preview via parent object?
-        if(!$thisstaff || !($task=Task::lookup($tid)))
+        if(!$thisstaff || !($task=Task::lookup($tid))
+                || !$task->checkStaffPerm($thisstaff))
             Http::response(404, __('No such task'));
 
         include STAFFINC_DIR . 'templates/task-preview.tmpl.php';
