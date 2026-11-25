@@ -1439,7 +1439,10 @@ class CustomQueue extends VerySimpleModel {
                         ->when(array('sort' => 0), 999)
                         ->otherwise(new SqlField('sort'))))
             ->filter(Q::any(array(
-                'flags__hasbit' => self::FLAG_PUBLIC,
+                Q::all(array(
+                    'staff_id' => 0,
+                    'flags__hasbit' => self::FLAG_PUBLIC,
+                )),
                 'flags__hasbit' => static::FLAG_QUEUE,
                 'staff_id' => $staff->getId(),
             )))

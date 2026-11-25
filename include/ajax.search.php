@@ -341,6 +341,9 @@ class SearchAjaxAPI extends AjaxController {
         if ($id && (!($queue = CustomQueue::lookup($id)))) {
             Http::response(404, 'No such queue');
         }
+        if ($queue && !$queue->checkAccess($thisstaff)) {
+            Http::response(404, 'No such queue');
+        }
 
         if (!$queue) {
             $queue = CustomQueue::create();
@@ -350,6 +353,14 @@ class SearchAjaxAPI extends AjaxController {
 
         $form = $queue->getForm($_POST);
         $tickets = $queue->getQuery($form);
+        if (!$queue->ignoreVisibilityConstraints($thisstaff)
+                || $queue->isAQueue() || $queue->isASubQueue())
+            $tickets->filter($thisstaff->getTicketsVisibility());
+        if ($queue->isAQueue() || $queue->isASubQueue())
+            $tickets->filter(Q::any(array(
+                'ticket_pid' => null,
+                'flags__hasbit' => Ticket::FLAG_LINKED,
+            )));
         $count = 10; // count($queue->getBasicQuery($form));
 
         include STAFFINC_DIR . 'templates/queue-preview.tmpl.php';

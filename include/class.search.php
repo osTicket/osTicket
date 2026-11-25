@@ -687,7 +687,10 @@ class SavedQueue extends CustomQueue {
     static function forStaff(Staff $agent) {
         return static::objects()->filter(Q::any(array(
             'staff_id' => $agent->getId(),
-            'flags__hasbit' => self::FLAG_PUBLIC,
+            Q::all(array(
+                'staff_id' => 0,
+                'flags__hasbit' => self::FLAG_PUBLIC,
+            )),
         )))
         ->exclude(array('flags__hasbit'=>self::FLAG_QUEUE));
     }
@@ -1087,6 +1090,8 @@ class SavedQueue extends CustomQueue {
     static function create($vars=false) {
         $search = parent::create($vars);
         $search->clearFlag(self::FLAG_QUEUE);
+        if ($search->staff_id)
+            $search->clearFlag(self::FLAG_PUBLIC);
         return $search;
     }
 }
