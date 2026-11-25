@@ -381,7 +381,8 @@ class UsersAjaxAPI extends AjaxController {
         if ($id)
             $user = User::lookup($id);
 
-        $info = array('title' => __('Select User'));
+        $info = array('title' => __('Select User'),
+            'selection_only' => true);
 
         ob_start();
         include(STAFFINC_DIR . 'templates/user-lookup.tmpl.php');
