@@ -1003,6 +1003,10 @@ class Task extends TaskModel implements RestrictedAccess, Threadable {
     function postReply($vars, &$errors, $alert = true) {
         global $thisstaff, $cfg;
 
+        if ($thisstaff && !$this->checkStaffPerm($thisstaff, self::PERM_REPLY)) {
+            $errors['err'] = __('Permission denied');
+            return null;
+        }
 
         if (!$vars['poster'] && $thisstaff)
             $vars['poster'] = $thisstaff;
