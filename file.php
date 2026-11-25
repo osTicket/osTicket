@@ -32,10 +32,16 @@ if (is_numeric($id))
     $attachment = Attachment::lookup(array('id' => $id, 'file_id' => $file->getId()));
 $type = $attachment ? $attachment->type : '';
 
+$publicAttachment = false;
+if ($type == 'P' && ($page = Page::lookup($attachment->object_id)))
+    $publicAttachment = $page->isActive();
+elseif ($type == 'F' && ($faq = FAQ::lookup($attachment->object_id)))
+    $publicAttachment = $faq->isPublished();
+
 // Enforce security settings if enabled.
 if ($cfg->isAuthRequiredForFiles()
-        // FAQ & Page files allowed without login.
-        && !in_array($type, ['P', 'F'])
+        // Public FAQ & Page files are allowed without login.
+        && !$publicAttachment
         // Check user login
         && !$thisuser
         // Check staff login
