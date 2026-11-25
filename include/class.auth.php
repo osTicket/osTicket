@@ -1251,6 +1251,8 @@ class PasswordResetTokenBackend extends StaffAuthenticationBackend {
         $staff = StaffSession::lookup($_POST['userid']);
         if (!$staff || !$staff->getId())
             $errors['msg'] = __('Invalid user-id given');
+        elseif (!$ost->getConfig()->allowPasswordReset() && $staff->hasPassword())
+            $errors['msg'] = __('Password resets are disabled');
         elseif (!($id = $_config->get($_POST['token']))
                 || $id != $staff->getId())
             $errors['msg'] = __('Invalid reset token');

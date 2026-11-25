@@ -32,6 +32,11 @@ require_once(INCLUDE_DIR.'class.staff.php');
 require_once(INCLUDE_DIR.'class.csrf.php');
 
 $tpl = 'pwreset.php';
+if (!$cfg->allowPasswordReset() && isset($_POST['do'])
+        && $_POST['do'] === 'sendmail') {
+    $_SESSION['_staff']['auth']['msg'] = __('Password resets are disabled');
+    return header('Location: index.php');
+}
 if($_POST) {
     if (!$ost->checkCSRFToken()) {
         Http::response(400, __('Valid CSRF Token Required'));
@@ -80,7 +85,8 @@ elseif ($_GET['token']) {
     $_config = new Config('pwreset');
     if (($id = $_config->get($_GET['token']))
             && is_numeric($id)
-            && ($staff = Staff::lookup( (int) $id)))
+            && ($staff = Staff::lookup( (int) $id))
+            && ($cfg->allowPasswordReset() || !$staff->hasPassword()))
         // TODO: Detect staff confirmation (for welcome email)
         $tpl = 'pwreset.login.php';
     else
