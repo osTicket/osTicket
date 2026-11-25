@@ -971,7 +971,8 @@ class TicketZipExporter {
 
             if ($tasks) {
                 foreach ($this->ticket->tasks as $task)
-                    $this->addTask($task, $zip, "{$prefix}/tasks", $notes, $psize);
+                    if ($task->checkStaffPerm($thisstaff))
+                        $this->addTask($task, $zip, "{$prefix}/tasks", $notes, $psize);
             }
 
             $zip->close();
