@@ -195,8 +195,8 @@ class DynamicFormsAjaxAPI extends AjaxController {
 
         $errors = array();
 
-        if (!$thisstaff)
-            Http::response(403, 'Login required');
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Access Denied');
 
         $list = DynamicList::lookup($list_id);
         if (!$list)
@@ -291,8 +291,8 @@ class DynamicFormsAjaxAPI extends AjaxController {
     function addListItem($list_id) {
         global $thisstaff;
 
-        if (!$thisstaff)
-            Http::response(403, 'Login required');
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Access Denied');
         elseif (!($list = DynamicList::lookup($list_id)))
             Http::response(404, 'No such list');
 
@@ -324,8 +324,8 @@ class DynamicFormsAjaxAPI extends AjaxController {
     function importListItems($list_id) {
         global $thisstaff;
 
-        if (!$thisstaff)
-            Http::response(403, 'Login required');
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Access Denied');
         elseif (!($list = DynamicList::lookup($list_id)))
             Http::response(404, 'No such list');
 
@@ -352,8 +352,8 @@ class DynamicFormsAjaxAPI extends AjaxController {
     function disableItems($list_id) {
         global $thisstaff;
 
-        if (!$thisstaff)
-            Http::response(403, 'Login required');
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Access Denied');
         elseif (!($list = DynamicList::lookup($list_id)))
             Http::response(404, 'No such list');
         elseif (!$_POST['ids'])
@@ -375,8 +375,8 @@ class DynamicFormsAjaxAPI extends AjaxController {
     function undisableItems($list_id) {
         global $thisstaff;
 
-        if (!$thisstaff)
-            Http::response(403, 'Login required');
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Access Denied');
         elseif (!($list = DynamicList::lookup($list_id)))
             Http::response(404, 'No such list');
         elseif (!$_POST['ids'])
@@ -398,8 +398,8 @@ class DynamicFormsAjaxAPI extends AjaxController {
     function deleteItems($list_id) {
         global $thisstaff;
 
-        if (!$thisstaff)
-            Http::response(403, 'Login required');
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Access Denied');
         elseif (!($list = DynamicList::lookup($list_id)))
             Http::response(404, 'No such list');
         elseif (!$_POST['ids'])
