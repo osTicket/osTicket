@@ -94,7 +94,8 @@ if ($_POST && $thread) {
         $(function() {
             $('#t<?php echo $thread->getId(); ?>-recipients').html('<?php echo JsonDataEncoder::encode($recipients); ?>');
             $('#t<?php echo $thread->getId(); ?>-collaborators').html('<?php echo $thread->getNumCollaborators(); ?>');
-            $('#collabselection').html('<?php echo JsonDataEncoder::encode($options); ?>');
+            var options = <?php echo JsonDataEncoder::encode($options); ?>;
+            $('#collabselection').html(options);
             });
     </script>
 <?php

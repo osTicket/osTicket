@@ -956,7 +956,7 @@ if ($errors['err'] && isset($_POST['a'])) {
                                           'selected="selected"' : '',
                                           $c->isActive() ?
                                           'active' : 'disabled',
-                                          $c->getName());
+                                          Format::htmlchars($c->getName()));
                               }
                           }
                           ?>
