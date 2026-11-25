@@ -235,7 +235,7 @@ if($ticket->isOverdue())
                 <?php
                 }
 
-                if ($role->hasPerm(Ticket::PERM_REPLY) && $thread && $ticket->getId() == $thread->getObjectId()) {
+                if ($role->hasPerm(Ticket::PERM_EDIT) && $thread && $ticket->getId() == $thread->getObjectId()) {
                     ?>
                 <li>
 
@@ -908,7 +908,7 @@ if ($errors['err'] && isset($_POST['a'])) {
                      <div>
                         <span style="margin: 10px 5px 1px 0;" class="faded pull-left"><?php echo __('Select or Add New Collaborators'); ?>&nbsp;</span>
                         <?php
-                        if ($role->hasPerm(Ticket::PERM_REPLY) && $thread && $ticket->getId() == $thread->getObjectId()) { ?>
+                        if ($role->hasPerm(Ticket::PERM_EDIT) && $thread && $ticket->getId() == $thread->getObjectId()) { ?>
                         <span class="action-button pull-left" style="margin: 2px  0 5px 20px;"
                             data-dropdown="#action-dropdown-collaborators"
                             data-placement="bottom"
@@ -928,7 +928,7 @@ if ($errors['err'] && isset($_POST['a'])) {
                          <span class="error">&nbsp;&nbsp;<?php echo $errors['ccs']; ?></span>
                         </div>
                         <?php
-                        if ($role->hasPerm(Ticket::PERM_REPLY) && $thread && $ticket->getId() == $thread->getObjectId()) { ?>
+                        if ($role->hasPerm(Ticket::PERM_EDIT) && $thread && $ticket->getId() == $thread->getObjectId()) { ?>
                         <div id="action-dropdown-collaborators" class="action-dropdown anchor-right">
                           <ul>
                              <li><a class="manage-collaborators"
