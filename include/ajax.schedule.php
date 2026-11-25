@@ -6,8 +6,8 @@ class ScheduleAjaxAPI extends AjaxController {
     function add($sid=0) {
         global $thisstaff;
 
-        if (!$thisstaff)
-            Http::response(403, 'Login required');
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Permission denied');
         if ($sid && !($schedule = Schedule::lookup($sid)))
             Http::response(404, 'No such schedule');
         elseif ($_POST['sid'])
@@ -53,8 +53,8 @@ class ScheduleAjaxAPI extends AjaxController {
     function addEntry($id) {
         global $thisstaff;
 
-        if (!$thisstaff)
-            Http::response(403, 'Login required');
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Permission denied');
         elseif (!($schedule = Schedule::lookup($id)))
             Http::response(404, 'No such schedule');
 
@@ -77,8 +77,8 @@ class ScheduleAjaxAPI extends AjaxController {
     function updateEntry($sid, $id) {
         global $thisstaff;
 
-        if (!$thisstaff)
-             Http::response(403, 'Login required');
+        if (!$thisstaff || !$thisstaff->isAdmin())
+             Http::response(403, 'Permission denied');
         if (!($entry = ScheduleEntry::lookup($id))
                 || !($schedule=$entry->getSchedule())
                 || $schedule->getId() != $sid)
@@ -100,8 +100,8 @@ class ScheduleAjaxAPI extends AjaxController {
     function diagnostic($id) {
         global $thisstaff;
 
-        if (!$thisstaff)
-             Http::response(403, 'Login required');
+        if (!$thisstaff || !$thisstaff->isAdmin())
+             Http::response(403, 'Permission denied');
         elseif (!($schedule = BusinessHoursSchedule::lookup($id)))
             Http::response(404, 'No such schedule');
 
@@ -113,8 +113,8 @@ class ScheduleAjaxAPI extends AjaxController {
     function deleteEntries($id) {
         global $thisstaff;
 
-        if (!$thisstaff)
-             Http::response(403, 'Login required');
+        if (!$thisstaff || !$thisstaff->isAdmin())
+             Http::response(403, 'Permission denied');
         if (!($schedule = Schedule::lookup($id)))
             Http::response(404, 'Unknown Schedule');
 
