@@ -102,6 +102,10 @@ if ($_POST) {
                     break;
 
                 case 'delete':
+                    if (!$thisstaff->hasPerm(User::PERM_DELETE)) {
+                        $errors['err'] = __('Action denied. Contact admin for access');
+                        break;
+                    }
                     foreach ($users as $U) {
                         if (@$_POST['deletetickets']) {
                             if (!$U->deleteAllTickets())
