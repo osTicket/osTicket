@@ -20,6 +20,29 @@ define('THIS_DIR', str_replace('\\', '/', Misc::realpath(dirname(__FILE__))) . '
 require_once(INCLUDE_DIR.'mpdf/vendor/autoload.php');
 
 class mPDFWithLocalImages extends Mpdf {
+    // Inline PDF attributes must not instantiate PHP objects.
+    function _getObjAttr($t) {
+        $c = explode("\xbb\xa4\xac", $t, 2);
+        $c = explode(',', $c[1], 2);
+
+        foreach ($c as $v) {
+            $v = explode('=', $v, 2);
+            $sp[$v[0]] = trim($v[1], "\xbb\xa4\xac");
+        }
+
+        $attr = unserialize($sp['objattr'], array('allowed_classes' => false));
+        if (!is_array($attr) || !isset($attr['type'])
+                || !is_string($attr['type']))
+            return array('type' => '');
+
+        $hasObject = false;
+        array_walk_recursive($attr, function($value) use (&$hasObject) {
+            if (is_object($value))
+                $hasObject = true;
+        });
+        return $hasObject ? array('type' => '') : $attr;
+    }
+
     function WriteHtml($html, $sub = 0, $init = true, $close = true) {
         static $filenumber = 1;
         $args = func_get_args();

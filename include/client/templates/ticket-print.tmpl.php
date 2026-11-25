@@ -116,7 +116,7 @@ div.hr {
     <div class="hr">&nbsp;</div>
     <table width="100%"><tr><td class="flush-left">
         Ticket #<?php echo $ticket->getNumber(); ?> printed by
-        <?php echo $thisclient->getName()->getFirst(); ?> on
+        <?php echo Format::htmlchars($thisclient->getName()->getFirst()); ?> on
         <?php echo Format::daydatetime(Misc::gmtime()); ?>
     </td>
     <td class="flush-right">
@@ -133,7 +133,7 @@ div.hr {
     <th><?php echo __('Status'); ?></th>
     <td><?php echo $ticket->getStatus(); ?></td>
     <th><?php echo __('Name'); ?></th>
-    <td><?php echo $ticket->getOwner()->getName(); ?></td>
+    <td><?php echo Format::htmlchars($ticket->getOwner()->getName()); ?></td>
 </tr>
 <tr>
     <th><?php echo __('Priority'); ?></th>
@@ -187,7 +187,7 @@ foreach (DynamicFormEntry::forTicket($ticket->getId()) as $form) {
 } ?>
 
 <!-- Ticket Thread -->
-<h2><?php echo $ticket->getSubject(); ?></h2>
+<h2><?php echo Format::htmlchars($ticket->getSubject()); ?></h2>
 <div id="ticket_thread">
 <?php
 $types = array('M', 'R');

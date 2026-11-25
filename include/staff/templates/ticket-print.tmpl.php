@@ -146,7 +146,7 @@ img.avatar {
     <th><?php echo __('Status'); ?></th>
     <td><?php echo $ticket->getStatus(); ?></td>
     <th><?php echo __('Name'); ?></th>
-    <td><?php echo $ticket->getOwner()->getName(); ?></td>
+    <td><?php echo Format::htmlchars($ticket->getOwner()->getName()); ?></td>
 </tr>
 <tr>
     <th><?php echo __('Priority'); ?></th>
@@ -222,7 +222,7 @@ foreach (DynamicFormEntry::forTicket($ticket->getId()) as $form) {
 } ?>
 
 <!-- Ticket Thread -->
-<h2><?php echo $ticket->getSubject(); ?></h2>
+<h2><?php echo Format::htmlchars($ticket->getSubject()); ?></h2>
 <div id="ticket_thread">
 <?php
 $events = null;
