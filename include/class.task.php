@@ -575,6 +575,11 @@ class Task extends TaskModel implements RestrictedAccess, Threadable {
             if ($this->isOpen())
                 return false;
 
+            if ($thisstaff && !$this->checkStaffPerm($thisstaff, self::PERM_CREATE)) {
+                $errors['err'] = __('Permission denied');
+                return false;
+            }
+
             $this->reopen();
             $this->closed = null;
 
@@ -595,6 +600,11 @@ class Task extends TaskModel implements RestrictedAccess, Threadable {
         case 'closed':
             if ($this->isClosed())
                 return false;
+
+            if ($thisstaff && !$this->checkStaffPerm($thisstaff, self::PERM_CLOSE)) {
+                $errors['err'] = __('Permission denied');
+                return false;
+            }
 
             // Check if task is closeable
             $closeable = $this->isCloseable();
@@ -970,6 +980,15 @@ class Task extends TaskModel implements RestrictedAccess, Threadable {
     function postNote($vars, &$errors, $poster='', $alert=true) {
         global $cfg, $thisstaff;
 
+        if ($thisstaff && isset($vars['task:status']) &&
+                (($vars['task:status'] == 'closed' && $this->isOpen()
+                  && !$this->checkStaffPerm($thisstaff, self::PERM_CLOSE))
+                 || ($vars['task:status'] == 'open' && $this->isClosed()
+                  && !$this->checkStaffPerm($thisstaff, self::PERM_CREATE)))) {
+            $errors['task:status'] = __('Permission denied');
+            return null;
+        }
+
         $vars['staffId'] = 0;
         $vars['poster'] = 'SYSTEM';
         if ($poster && is_object($poster)) {
@@ -1007,6 +1026,16 @@ class Task extends TaskModel implements RestrictedAccess, Threadable {
             $errors['err'] = __('Permission denied');
             return null;
         }
+
+        if ($thisstaff && isset($vars['task:status']) &&
+                (($vars['task:status'] == 'closed' && $this->isOpen()
+                  && !$this->checkStaffPerm($thisstaff, self::PERM_CLOSE))
+                 || ($vars['task:status'] == 'open' && $this->isClosed()
+                  && !$this->checkStaffPerm($thisstaff, self::PERM_CREATE)))) {
+            $errors['task:status'] = __('Permission denied');
+            return null;
+        }
+
 
         if (!$vars['poster'] && $thisstaff)
             $vars['poster'] = $thisstaff;
