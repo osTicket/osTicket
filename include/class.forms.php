@@ -3955,6 +3955,10 @@ class FileUploadField extends FormField {
      * sent other than via web upload
      */
     function uploadAttachment(&$file) {
+        // Ignore submitted storage metadata; file creation controls these values.
+        foreach (array('tmp_name', 'key', 'signature', 'id', 'bk', 'attrs') as $k)
+            unset($file[$k]);
+
         if (!$this->isValidFileType($file['name'], $file['type']))
             throw new FileUploadError(__('File type is not allowed'));
 
