@@ -76,8 +76,8 @@ class Installer extends SetupWizard {
         if(!$this->errors && strcasecmp($vars['passwd'],$vars['passwd2']))
             $this->errors['passwd2']=__('Passwords do not match');
 
-        //Check table prefix underscore required at the end!
-        if($vars['prefix'] && substr($vars['prefix'], -1)!='_')
+        // Prefix is used as an SQL identifier throughout installation.
+        if($vars['prefix'] && !preg_match('/\A[A-Za-z0-9_]+_\z/D', $vars['prefix']))
             $this->errors['prefix']=__('Bad prefix. Must have underscore (_) at the end. e.g \'ost_\'');
 
         //Make sure admin username is not very predictable. XXX: feels dirty but necessary
