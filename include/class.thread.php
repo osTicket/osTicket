@@ -2115,7 +2115,7 @@ class ThreadEvent extends VerySimpleModel {
                     if ($hideName && $self->agent && $mode == self::MODE_CLIENT)
                         $name = __('Staff');
                     else
-                        $name = $self->getUserName();
+                        $name = Format::htmlchars($self->getUserName());
                     if ($cfg->isAvatarsEnabled()
                             && ($avatar = $self->getAvatar()))
                         $name = $avatar.$name;
