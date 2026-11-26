@@ -92,8 +92,11 @@ class TasksAjaxAPI extends AjaxController {
         global $thisstaff;
 
         if ($tid) {
+            if (!($originalTask = Task::lookup($tid))
+                    || !$originalTask->checkStaffPerm($thisstaff))
+                Http::response(404, __('No such task'));
+
             $vars = array_merge($_SESSION[':form-data'], $vars);
-            $originalTask = Task::lookup($tid);
         }
         else
           unset($_SESSION[':form-data']);
