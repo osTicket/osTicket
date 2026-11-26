@@ -1796,6 +1796,10 @@ extends AbstractForm {
                     'id'=>1,
                     'label' => __('Department'),
                     'required' => true,
+                    'configuration' => array(
+                        'showAllDepartments' => true,
+                        'hideDisabled' => true,
+                    ),
                     'layout' => new GridFluidCell(6),
                     )),
                 'assignee' => new AssigneeField(array(

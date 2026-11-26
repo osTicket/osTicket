@@ -3292,6 +3292,9 @@ class DepartmentField extends ChoiceField {
         $depts = $config['hideDisabled'] ? Dept::getDepartments(array('activeonly' => true)) :
             Dept::getDepartments(null, true, Dept::DISPLAY_DISABLED);
 
+        if (!empty($config['showAllDepartments']))
+            return $depts;
+
         //get staff depts based on permissions
         if ($staff) {
             $active = $staff->getDepartmentNames(true);
