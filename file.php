@@ -34,7 +34,13 @@ $type = $attachment ? $attachment->type : '';
 
 $publicAttachment = false;
 if ($type == 'P' && ($page = Page::lookup($attachment->object_id)))
-    $publicAttachment = $page->isActive();
+    // Active content also includes staff and client email templates.
+    $publicAttachment = $page->isActive()
+        && in_array($page->getType(), [
+            'landing', 'offline', 'thank-you', 'other',
+            'banner-staff', 'banner-client',
+            'registration-confirm', 'registration-thanks',
+        ], true);
 elseif ($type == 'F' && ($faq = FAQ::lookup($attachment->object_id)))
     $publicAttachment = $faq->isPublished();
 
