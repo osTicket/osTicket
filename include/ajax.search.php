@@ -341,7 +341,10 @@ class SearchAjaxAPI extends AjaxController {
         if ($id && (!($queue = CustomQueue::lookup($id)))) {
             Http::response(404, 'No such queue');
         }
-        if ($queue && !$queue->checkAccess($thisstaff)) {
+        // Personal searches remain private even if a legacy row is marked public.
+        if ($queue && (($queue->isPrivate()
+                    && !$queue->checkOwnership($thisstaff))
+                || !$queue->checkAccess($thisstaff))) {
             Http::response(404, 'No such queue');
         }
 
