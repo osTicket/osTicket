@@ -239,6 +239,9 @@ class SearchAjaxAPI extends AjaxController {
         if (!$thisstaff) {
             Http::response(403, 'Agent login is required');
         }
+        elseif (!$thisstaff->isAdmin()) {
+            Http::response(403, 'Access Denied');
+        }
         elseif (!($column = QueueColumn::lookup($column_id))) {
             Http::response(404, 'No such queue');
         }
@@ -261,6 +264,9 @@ class SearchAjaxAPI extends AjaxController {
 
         if (!$thisstaff) {
             Http::response(403, 'Agent login is required');
+        }
+        elseif (!$thisstaff->isAdmin()) {
+            Http::response(403, 'Access Denied');
         }
         elseif (!($sort = QueueSort::lookup($sort_id))) {
             Http::response(404, 'No such queue sort');
@@ -302,7 +308,8 @@ class SearchAjaxAPI extends AjaxController {
         if ($id && (!($queue = CustomQueue::lookup($id)))) {
             Http::response(404, 'No such queue');
         }
-        if (!$queue || !$queue->checkAccess($thisstaff)) {
+        if (!$queue || (!$thisstaff->isAdmin()
+                && !$queue->checkOwnership($thisstaff))) {
             Http::response(404, 'No such queue');
         }
         if ($_POST) {
