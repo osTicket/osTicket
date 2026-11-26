@@ -2030,6 +2030,11 @@ class TicketsAjaxAPI extends AjaxController {
 
         $errors = array();
         if ($_POST && is_array($_POST['fields'])) {
+            if ($queue->isSaved() && isset($_POST['save-changes'])
+                    && !$thisstaff->isAdmin()
+                    && !$queue->checkOwnership($thisstaff))
+                Http::response(403, 'Permission denied');
+
             // Cache export preferences
             $id = $queue->getId();
             $_SESSION['Export:Q'.$id]['fields'] = $_POST['fields'];
