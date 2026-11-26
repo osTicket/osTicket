@@ -43,6 +43,10 @@ if ($_POST) {
             }
             break;
         case 'create':
+            if (!$thisstaff->hasPerm(User::PERM_CREATE)) {
+                $errors['err'] = __('Action denied. Contact admin for access');
+                break;
+            }
             $form = UserForm::getUserForm()->getForm($_POST);
             if (($user = User::fromForm($form))) {
                 $msg = Format::htmlchars(sprintf(__('Successfully added %s.'), $user->getName()));
@@ -73,6 +77,19 @@ if ($_POST) {
                 $errors['err'] = sprintf('%s - %s', __('Unable to send account password reset email'), __('Please try again!'));
             break;
         case 'mass_process':
+            $action = isset($_POST['a']) && is_string($_POST['a'])
+                ? strtolower($_POST['a']) : '';
+            $requiredPerm = array(
+                'lock' => User::PERM_MANAGE,
+                'unlock' => User::PERM_MANAGE,
+                'register' => User::PERM_MANAGE,
+                'setorg' => User::PERM_EDIT,
+            );
+            if (isset($requiredPerm[$action])
+                    && !$thisstaff->hasPerm($requiredPerm[$action])) {
+                $errors['err'] = __('Action denied. Contact admin for access');
+                break;
+            }
             if (!$_POST['ids'] || !is_array($_POST['ids']) || !count($_POST['ids'])) {
                 $errors['err'] = sprintf(__('You must select at least %s.'),
                     __('one end user'));
@@ -81,7 +98,7 @@ if ($_POST) {
                     array('id__in' => $_POST['ids'])
                 );
                 $count = 0;
-                switch (strtolower($_POST['a'])) {
+                switch ($action) {
                 case 'lock':
                     foreach ($users as $U)
                         if (($acct = $U->getAccount()) && $acct->lock()) {
@@ -174,6 +191,10 @@ if ($_POST) {
             }
             break;
         case 'import-users':
+            if (!$thisstaff->hasPerm(User::PERM_CREATE)) {
+                $errors['err'] = __('Action denied. Contact admin for access');
+                break;
+            }
             $status = User::importFromPost($_FILES['import'] ?: $_POST['pasted']);
             if (is_numeric($status))
                 $msg = sprintf(__('Successfully imported %1$d %2$s'), $status,
