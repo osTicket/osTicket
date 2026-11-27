@@ -91,6 +91,9 @@ class TasksAjaxAPI extends AjaxController {
     function add($tid=0, $vars=array()) {
         global $thisstaff;
 
+        if (!$thisstaff || !$thisstaff->hasPerm(Task::PERM_CREATE, false))
+            Http::response(403, 'Permission denied');
+
         if ($tid) {
             if (!($originalTask = Task::lookup($tid))
                     || !$originalTask->checkStaffPerm($thisstaff))
