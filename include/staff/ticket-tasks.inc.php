@@ -82,9 +82,11 @@ if ($count) { ?>
     <?php
     foreach($tasks as $task) {
         $id = $task->getId();
+        // Ticket viewers need the number and status of linked tasks, but
+        // task details require access to the task itself.
         $access = $task->checkStaffPerm($thisstaff);
         $assigned='';
-        if ($task->staff || $task->team) {
+        if ($access && ($task->staff || $task->team)) {
             $assigneeType = $task->staff ? 'staff' : 'team';
             $icon = $assigneeType == 'staff' ? 'staffAssigned' : 'teamAssigned';
             $assigned=sprintf('<span class="Icon %s">%s</span>',
@@ -94,8 +96,8 @@ if ($count) { ?>
 
         $status = $task->isOpen() ? '<strong>'.__('Open').'</strong>': __('Closed');
 
-        $title = Format::htmlchars(Format::truncate($task->getTitle(),40));
-        $threadcount = $task->getThread() ?
+        $title = $access ? Format::htmlchars(Format::truncate($task->getTitle(),40)) : '';
+        $threadcount = $access && $task->getThread() ?
             $task->getThread()->getNumEntries() : 0;
 
         if ($access)
@@ -104,19 +106,25 @@ if ($count) { ?>
             $viewhref = '#';
 
         ?>
-        <tr id="<?php echo $id; ?>">
+        <tr<?php if ($access) echo sprintf(' id="%d"', $id); ?>>
             <td align="center" class="nohover">
+                <?php if ($access) { ?>
                 <input class="ckb" type="checkbox" name="tids[]"
                 value="<?php echo $id; ?>" <?php echo $sel?'checked="checked"':''; ?>>
+                <?php } ?>
             </td>
             <td align="center" nowrap>
+              <?php if ($access) { ?>
               <a class="Icon no-pjax preview"
                 title="<?php echo __('Preview Task'); ?>"
                 href="<?php echo $viewhref; ?>"
                 data-preview="#tasks/<?php echo $id; ?>/preview"
-                ><?php echo $task->getNumber(); ?></a></td>
-            <td align="center" nowrap><?php echo
-            Format::datetime($task->created); ?></td>
+                ><?php echo $task->getNumber(); ?></a>
+              <?php } else {
+                  echo Format::htmlchars($task->getNumber());
+              } ?></td>
+            <td align="center" nowrap><?php if ($access)
+                echo Format::datetime($task->created); ?></td>
             <td><?php echo $status; ?></td>
             <td>
                 <?php
@@ -129,16 +137,17 @@ if ($count) { ?>
                 } else {
                      echo $title;
                 }
-                    if ($threadcount>1)
+                    if ($access && $threadcount>1)
                         echo "<small>($threadcount)</small>&nbsp;".'<i
                             class="icon-fixed-width icon-comments-alt"></i>&nbsp;';
-                    if ($row['collaborators'])
+                    if ($access && $row['collaborators'])
                         echo '<i class="icon-fixed-width icon-group faded"></i>&nbsp;';
-                    if ($row['attachments'])
+                    if ($access && $row['attachments'])
                         echo '<i class="icon-fixed-width icon-paperclip"></i>&nbsp;';
                 ?>
             </td>
-            <td><?php echo Format::truncate($task->dept->getName(), 40); ?></td>
+            <td><?php if ($access)
+                echo Format::truncate($task->dept->getName(), 40); ?></td>
             <td>&nbsp;<?php echo $assigned; ?></td>
         </tr>
    <?php

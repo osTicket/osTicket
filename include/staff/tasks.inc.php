@@ -115,15 +115,12 @@ if ($filters)
 
 // Impose visibility constraints
 // ------------------------------------------------------------
+// Ticket access alone does not grant access to task details. Linked tasks
+// outside these constraints remain visible by number and status on the ticket.
 // -- Open and assigned to me
 $visibility = Q::any(
     new Q(array('flags__hasbit' => TaskModel::ISOPEN, 'staff_id' => $thisstaff->getId()))
 );
-// -- Task for tickets assigned to me
-$visibility->add(new Q( array(
-                'ticket__staff_id' => $thisstaff->getId(),
-                'ticket__status__state' => 'open'))
-        );
 // -- Routed to a department of mine
 if (!$thisstaff->showAssignedOnly() && ($depts=$thisstaff->getDepts()))
     $visibility->add(new Q(array('dept_id__in' => $depts)));
