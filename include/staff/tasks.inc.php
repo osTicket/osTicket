@@ -117,20 +117,7 @@ if ($filters)
 // ------------------------------------------------------------
 // Ticket access alone does not grant access to task details. Linked tasks
 // outside these constraints remain visible by number and status on the ticket.
-// -- Open and assigned to me
-$visibility = Q::any(
-    new Q(array('flags__hasbit' => TaskModel::ISOPEN, 'staff_id' => $thisstaff->getId()))
-);
-// -- Routed to a department of mine
-if (!$thisstaff->showAssignedOnly() && ($depts=$thisstaff->getDepts()))
-    $visibility->add(new Q(array('dept_id__in' => $depts)));
-// -- Open and assigned to a team of mine
-if (($teams = $thisstaff->getTeams()) && count(array_filter($teams)))
-    $visibility->add(new Q(array(
-        'team_id__in' => array_filter($teams),
-        'flags__hasbit' => TaskModel::ISOPEN
-    )));
-$tasks->filter(new Q($visibility));
+$tasks->filter(new Q(TaskModel::getStaffVisibility($thisstaff)));
 
 // Add in annotations
 $tasks->annotate(array(

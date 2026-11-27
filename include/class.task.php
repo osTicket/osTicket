@@ -232,6 +232,24 @@ class TaskModel extends VerySimpleModel {
         return self::$perms;
     }
 
+    static function getStaffVisibility($staff) {
+        $visibility = Q::any(new Q(array(
+            'flags__hasbit' => self::ISOPEN,
+            'staff_id' => $staff->getId(),
+        )));
+
+        if (!$staff->showAssignedOnly() && ($depts = $staff->getDepts()))
+            $visibility->add(new Q(array('dept_id__in' => $depts)));
+
+        if (($teams = array_filter($staff->getTeams())))
+            $visibility->add(new Q(array(
+                'team_id__in' => $teams,
+                'flags__hasbit' => self::ISOPEN,
+            )));
+
+        return $visibility;
+    }
+
 }
 
 RolePermission::register(/* @trans */ 'Tasks', TaskModel::getPermissions());

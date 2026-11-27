@@ -166,6 +166,13 @@ class Export {
 
 
     static function saveTasks($sql, $filename, $how='csv') {
+        global $thisstaff;
+
+        if (!$thisstaff)
+            return null;
+
+        // A saved queue can outlive a change in task visibility.
+        $sql->filter(TaskModel::getStaffVisibility($thisstaff));
 
         ob_start();
         self::dumpTasks($sql, $how);
