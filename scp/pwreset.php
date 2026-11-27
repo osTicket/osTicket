@@ -67,6 +67,13 @@ if($_POST) {
 
             break;
         case 'newpasswd':
+            // Only scalar form fields may reach the reset authentication backend.
+            if (!isset($_POST['userid'], $_POST['token'])
+                    || !is_string($_POST['userid'])
+                    || !is_string($_POST['token'])) {
+                Http::response(400);
+                exit;
+            }
             // TODO: Compare passwords
             $tpl = 'pwreset.login.php';
             $errors = array();

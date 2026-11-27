@@ -1243,7 +1243,9 @@ class PasswordResetTokenBackend extends StaffAuthenticationBackend {
     function signOn($errors=array()) {
         global $ost;
 
-        if (!isset($_POST['userid']) || !isset($_POST['token']))
+        if (!isset($_POST['userid'], $_POST['token'])
+                || !is_string($_POST['userid'])
+                || !is_string($_POST['token']))
             return false;
         elseif (!($_config = new Config('pwreset')))
             return false;
