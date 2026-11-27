@@ -340,7 +340,7 @@ static function departmentMembers($dept, $agents, $filename='', $how='csv') {
               }
               if ($data['startDate'] && $data['endDate'])
                   $sql = $sql->filter(array('timestamp__range' =>
-                                      array('"'.$data['startDate'].'"', '"'.$data['endDate'].'"', true)));
+                                      array($data['startDate'], $data['endDate'])));
 
               $sql = $sql->order_by('-timestamp');
               $tableInfo = $sql;

@@ -2828,8 +2828,8 @@ class MySqlCompiler extends SqlCompiler {
     function __range($a, $b) {
       return sprintf('%s BETWEEN %s AND %s',
         $a,
-        isset($b[2]) ? $b[0] : $this->input($b[0]),
-        isset($b[2]) ? $b[1] : $this->input($b[1]));
+        $this->input($b[0]),
+        $this->input($b[1]));
     }
 
     function compileJoin($tip, $model, $alias, $info, $extra=false) {
