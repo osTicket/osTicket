@@ -82,11 +82,9 @@ if ($count) { ?>
     <?php
     foreach($tasks as $task) {
         $id = $task->getId();
-        // Ticket viewers need the number and status of linked tasks, but
-        // task details require access to the task itself.
         $access = $task->checkStaffPerm($thisstaff);
         $assigned='';
-        if ($access && ($task->staff || $task->team)) {
+        if ($task->staff || $task->team) {
             $assigneeType = $task->staff ? 'staff' : 'team';
             $icon = $assigneeType == 'staff' ? 'staffAssigned' : 'teamAssigned';
             $assigned=sprintf('<span class="Icon %s">%s</span>',
@@ -96,8 +94,8 @@ if ($count) { ?>
 
         $status = $task->isOpen() ? '<strong>'.__('Open').'</strong>': __('Closed');
 
-        $title = $access ? Format::htmlchars(Format::truncate($task->getTitle(),40)) : '';
-        $threadcount = $access && $task->getThread() ?
+        $title = Format::htmlchars(Format::truncate($task->getTitle(),40));
+        $threadcount = $task->getThread() ?
             $task->getThread()->getNumEntries() : 0;
 
         if ($access)
@@ -106,7 +104,7 @@ if ($count) { ?>
             $viewhref = '#';
 
         ?>
-        <tr<?php if ($access) echo sprintf(' id="%d"', $id); ?>>
+        <tr id="<?php echo $id; ?>">
             <td align="center" class="nohover">
                 <?php if ($access) { ?>
                 <input class="ckb" type="checkbox" name="tids[]"
@@ -123,8 +121,8 @@ if ($count) { ?>
               <?php } else {
                   echo Format::htmlchars($task->getNumber());
               } ?></td>
-            <td align="center" nowrap><?php if ($access)
-                echo Format::datetime($task->created); ?></td>
+            <td align="center" nowrap><?php echo
+            Format::datetime($task->created); ?></td>
             <td><?php echo $status; ?></td>
             <td>
                 <?php
@@ -137,17 +135,16 @@ if ($count) { ?>
                 } else {
                      echo $title;
                 }
-                    if ($access && $threadcount>1)
+                    if ($threadcount>1)
                         echo "<small>($threadcount)</small>&nbsp;".'<i
                             class="icon-fixed-width icon-comments-alt"></i>&nbsp;';
-                    if ($access && $row['collaborators'])
+                    if ($row['collaborators'])
                         echo '<i class="icon-fixed-width icon-group faded"></i>&nbsp;';
-                    if ($access && $row['attachments'])
+                    if ($row['attachments'])
                         echo '<i class="icon-fixed-width icon-paperclip"></i>&nbsp;';
                 ?>
             </td>
-            <td><?php if ($access)
-                echo Format::truncate($task->dept->getName(), 40); ?></td>
+            <td><?php echo Format::truncate($task->dept->getName(), 40); ?></td>
             <td>&nbsp;<?php echo $assigned; ?></td>
         </tr>
    <?php

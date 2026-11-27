@@ -115,8 +115,8 @@ if ($filters)
 
 // Impose visibility constraints
 // ------------------------------------------------------------
-// Ticket access alone does not grant access to task details. Linked tasks
-// outside these constraints remain visible by number and status on the ticket.
+// Ticket viewers see linked task summaries on the ticket's Tasks tab.
+// The task queue requires access to the task itself.
 $tasks->filter(new Q(TaskModel::getStaffVisibility($thisstaff)));
 
 // Add in annotations
