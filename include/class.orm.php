@@ -2815,7 +2815,7 @@ class MySqlCompiler extends SqlCompiler {
             $sql = implode(' OR ', $sql);
             return $parens ? ('('.$sql.')') : $sql;
         }
-        return sprintf('FIND_IN_SET(%s, %s)', $b, $a);
+        return sprintf('FIND_IN_SET(%s, %s)', $this->input($b), $a);
     }
 
     function __regex($a, $b) {
