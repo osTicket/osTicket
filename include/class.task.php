@@ -1495,6 +1495,10 @@ class Task extends TaskModel implements RestrictedAccess, Threadable {
                 || !$thisstaff->hasPerm(Task::PERM_CREATE, false))
             return null;
 
+        if (($deptId = $vars['internal_formdata']['dept_id'])
+                && (!($dept = Dept::lookup($deptId)) || !$dept->isActive()))
+            return null;
+
         $task = new static(array(
             'flags' => self::ISOPEN,
             'object_id' => $vars['object_id'],
@@ -1800,6 +1804,10 @@ extends AbstractForm {
                         'showAllDepartments' => true,
                         'hideDisabled' => true,
                     ),
+                    'validators' => function($field, $id) {
+                        if ($id && (!($dept = Dept::lookup($id)) || !$dept->isActive()))
+                            $field->addError(__('Select an active department'));
+                    },
                     'layout' => new GridFluidCell(6),
                     )),
                 'assignee' => new AssigneeField(array(
