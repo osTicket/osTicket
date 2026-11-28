@@ -149,6 +149,7 @@ extends Avatar {
 
 class RandomAvatar {
     var $mode;
+    const MAX_SIZE = 512;
 
     static $sprites = array(
         'ateam' => array(
@@ -162,6 +163,14 @@ class RandomAvatar {
     }
 
     function makeAvatar($uid, $size=null) {
+        if ($size !== null) {
+            $size = filter_var($size, FILTER_VALIDATE_INT, array(
+                'options' => array('min_range' => 1, 'max_range' => self::MAX_SIZE),
+            ));
+            if ($size === false)
+                throw new InvalidArgumentException('Invalid avatar size');
+        }
+
         $sprite = self::$sprites[$this->mode];
         if (!$sprite || !is_readable(ROOT_DIR . $sprite['file']) || !extension_loaded('gd'))
             Http::redirect(ROOT_PATH.'images/mystery-oscar.png');

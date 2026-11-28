@@ -23,7 +23,7 @@ require_once INCLUDE_DIR . 'class.avatar.php';
 
 try {
     $ra = new RandomAvatar($_GET['mode']);
-    $avatar = $ra->makeAvatar($_GET['uid'], $_GET['size']);
+    $avatar = $ra->makeAvatar($_GET['uid'], $_GET['size'] ?? null);
 
     Http::response(200, false, 'image/png', false);
     Http::cacheable($_GET['uid'], false, 86400);
@@ -32,5 +32,5 @@ try {
     exit;
 }
 catch (InvalidArgumentException $ex) {
-    Http::response(422, 'No such avatar image set');
+    Http::response(422, 'Invalid avatar size');
 }
