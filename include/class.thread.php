@@ -167,6 +167,38 @@ implements Searchable {
                     'thread_id'   => $this->getId()));
     }
 
+    /** Resolve a signed email reply against the sender's current access. */
+    static function getEmailSender($thread, $email) {
+        if (!$thread || !$email || !($object = $thread->getObject()))
+            return false;
+
+        $user = User::lookupByEmail($email);
+        if ($object instanceof Ticket && $user) {
+            if ($user->getId() == $object->getUserId())
+                return array('userClass' => 'U', 'userId' => $user->getId(),
+                    'staffId' => 0);
+
+            $collaborator = Collaborator::lookup(array(
+                'user_id' => $user->getId(),
+                'thread_id' => $thread->getId(),
+                'flags__hasbit' => Collaborator::FLAG_ACTIVE,
+            ));
+            if ($collaborator)
+                return array('userClass' => 'C', 'userId' => $user->getId(),
+                    'staffId' => 0);
+        }
+
+        if (($staffId = Staff::getIdByEmail($email))
+            && ($staff = Staff::lookup($staffId))
+            && $staff->isActive()
+            && ($object instanceof Ticket || $object instanceof Task)
+            && $object->checkStaffPerm($staff))
+            return array('userClass' => 'S', 'staffId' => $staffId,
+                'userId' => 0);
+
+        return false;
+    }
+
     function addCollaborator($user, $vars, &$errors, $event=true) {
         global $cfg, $thisstaff;
 
@@ -710,13 +742,11 @@ implements Searchable {
             if (isset($mid_info['uid'])
                 && @$mid_info['threadId']
                 && ($t = Thread::lookup($mid_info['threadId']))
+                && ($sender = self::getEmailSender($t, $mailinfo['email']))
             ) {
-                if (@$mid_info['userId']) {
-                    $mailinfo['userId'] = $mid_info['userId'];
-                }
-                elseif (@$mid_info['staffId']) {
-                    $mailinfo['staffId'] = $mid_info['staffId'];
-                }
+                // The marker locates the thread, but its recipient ID is
+                // not proof of who sent this inbound email.
+                $mailinfo = array_merge($mailinfo, $sender);
                 // ThreadEntry was positively identified
                 return $t;
             }
@@ -1461,26 +1491,11 @@ implements TemplateVariable {
                 && @$mid_info['entryId']
                 && ($t = ThreadEntry::lookup($mid_info['entryId']))
                 && ($t->thread_id == $mid_info['threadId'])
+                && ($sender = Thread::getEmailSender($t->getThread(),
+                    $mailinfo['email']))
             ) {
-                if (@$mid_info['userId']) {
-                    $mailinfo['userId'] = $mid_info['userId'];
-
-                    $user = User::lookupByEmail($mailinfo['email']);
-                    if ($user && $mailinfo['userId'] != $user->getId())
-                      $mailinfo['userId'] = $user->getId();
-                }
-                elseif (@$mid_info['staffId']) {
-                    $mailinfo['staffId'] = $mid_info['staffId'];
-
-                    $staffId = Staff::getIdByEmail($mailinfo['email']);
-                    if ($staffId && $mailinfo['staffId'] != $staffId)
-                      $mailinfo['staffId'] = $staffId;
-                }
-
-                // Capture the user type
-                if (@$mid_info['userClass'])
-                    $mailinfo['userClass'] = $mid_info['userClass'];
-
+                // The signed recipient is a routing hint, not the author.
+                $mailinfo = array_merge($mailinfo, $sender);
 
                 // ThreadEntry was positively identified
                 return $t;
@@ -1494,7 +1509,10 @@ implements TemplateVariable {
                     $possibles)))
                     ->first()
                 )
+                && ($sender = Thread::getEmailSender($entry->getThread(),
+                    $mailinfo['email']))
          ) {
+            $mailinfo = array_merge($mailinfo, $sender);
             $mailinfo['passive'] = true;
             return $entry;
         }
@@ -1515,12 +1533,16 @@ implements TemplateVariable {
                 //Lookup the user using the email address
                 && ($user = User::lookup(array('emails__address' => $mailinfo['email'])))) {
             //We have a valid ticket and user
+            $c = null;
             if ($ticket->getUserId() == $user->getId() //owner
                     ||  ($c = Collaborator::lookup( // check if collaborator
                             array('user_id' => $user->getId(),
-                                  'thread_id' => $ticket->getThreadId())))) {
+                                  'thread_id' => $ticket->getThreadId(),
+                                  'flags__hasbit' => Collaborator::FLAG_ACTIVE)))) {
 
                 $mailinfo['userId'] = $user->getId();
+                $mailinfo['staffId'] = 0;
+                $mailinfo['userClass'] = $c ? 'C' : 'U';
                 return $ticket->getLastMessage();
             }
         }
