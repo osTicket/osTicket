@@ -308,6 +308,15 @@ class OrgsAjaxAPI extends AjaxController {
     }
 
     function manageForms($org_id) {
+        global $thisstaff;
+
+        if (!$thisstaff)
+            Http::response(403, "Login required");
+        elseif (!$thisstaff->hasPerm(Organization::PERM_EDIT))
+            Http::response(403, 'Permission Denied');
+        elseif (!Organization::lookup($org_id))
+            Http::response(404, "No such organization");
+
         $forms = DynamicFormEntry::forObject($org_id, 'O');
         $info = array('action' => '#orgs/'.Format::htmlchars($org_id).'/forms/manage');
         include(STAFFINC_DIR . 'templates/form-manage.tmpl.php');

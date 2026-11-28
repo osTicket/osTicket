@@ -500,6 +500,15 @@ class UsersAjaxAPI extends AjaxController {
     }
 
     function manageForms($user_id) {
+        global $thisstaff;
+
+        if (!$thisstaff)
+            Http::response(403, "Login required");
+        elseif (!$thisstaff->hasPerm(User::PERM_EDIT))
+            Http::response(403, 'Permission Denied');
+        elseif (!User::lookup($user_id))
+            Http::response(404, "No such user");
+
         $forms = DynamicFormEntry::forObject($user_id, 'U');
         $info = array('action' => '#users/'.Format::htmlchars($user_id).'/forms/manage');
         include(STAFFINC_DIR . 'templates/form-manage.tmpl.php');
