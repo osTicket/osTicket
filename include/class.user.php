@@ -506,17 +506,25 @@ implements TemplateVariable, Searchable {
     }
 
     static function importCsv($stream, $defaults=array()) {
+        global $thisstaff;
         require_once INCLUDE_DIR . 'class.import.php';
 
         $importer = new CsvImporter($stream);
         $imported = 0;
+        // CLI imports have no staff session. A staff import must respect the
+        // separate permissions for creating and editing end users.
+        $canCreate = !$thisstaff || $thisstaff->hasPerm(self::PERM_CREATE);
+        $canEdit = !$thisstaff || $thisstaff->hasPerm(self::PERM_EDIT);
         try {
             db_autocommit(false);
             $records = $importer->importCsv(UserForm::getUserForm()->getFields(), $defaults);
             foreach ($records as $data) {
                 if (!Validator::is_email($data['email']) || empty($data['name']))
                     throw new ImportError('Both `name` and `email` fields are required');
-                if (!($user = static::fromVars($data, true, true)))
+                $existing = static::lookupByEmail($data['email']);
+                if (($existing && !$canEdit) || (!$existing && !$canCreate))
+                    throw new ImportError(__('Action denied. Contact admin for access'));
+                if (!($user = static::fromVars($data, $canCreate, $canEdit)))
                     throw new ImportError(sprintf(__('Unable to import user: %s'),
                         print_r(Format::htmlchars($data), true)));
                 $imported++;

@@ -199,7 +199,8 @@ class OrgsAjaxAPI extends AjaxController {
 
         if (!$thisstaff)
             Http::response(403, 'Login Required');
-        elseif (!$thisstaff->hasPerm(Organization::PERM_CREATE))
+        elseif (!$thisstaff->hasPerm(Organization::PERM_CREATE)
+                || !$thisstaff->hasPerm(User::PERM_CREATE))
             Http::response(403, 'Permission Denied');
         elseif (!($org = Organization::lookup($org_id)))
             Http::response(404, 'No such organization');

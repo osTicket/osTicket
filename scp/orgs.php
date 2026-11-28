@@ -26,7 +26,8 @@ if ($_REQUEST['id'] || $_REQUEST['org_id'])
 if ($_POST) {
     switch ($_REQUEST['a']) {
     case 'import-users':
-        if (!$thisstaff->hasPerm(Organization::PERM_CREATE)) {
+        if (!$thisstaff->hasPerm(Organization::PERM_CREATE)
+                || !$thisstaff->hasPerm(User::PERM_CREATE)) {
             $errors['err'] = __('Action denied. Contact admin for access');
             break;
         }
