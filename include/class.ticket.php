@@ -3792,6 +3792,11 @@ implements RestrictedAccess, Threadable, Searchable {
         if($topic && !$topic->isActive())
           $errors['topicId']= sprintf(__('%s selected must be active'), __('Help Topic'));
 
+        if (!isset($vars['forms']) || !is_array($vars['forms'])) {
+            $errors['forms'] = __('Invalid form selection');
+            return false;
+        }
+
         // Validate dynamic meta-data
         $forms = DynamicFormEntry::forTicket($this->getId());
         foreach ($forms as $form) {
@@ -3849,10 +3854,12 @@ implements RestrictedAccess, Threadable, Searchable {
         foreach ($forms as $form) {
             if ($C = $form->getChanges())
                 $changes['fields'] = ($changes['fields'] ?: array()) + $C;
-            // Drop deleted forms
+            // Only generic forms can be removed from a ticket. Core forms
+            // remain attached even if their IDs are omitted from the post.
             $idx = array_search($form->getId(), $vars['forms']);
             if ($idx === false) {
-                $form->delete();
+                if ($form->getDynamicForm()->get('type') == 'G')
+                    $form->delete();
             }
             else {
                 $form->set('sort', $idx);
