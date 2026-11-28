@@ -90,6 +90,8 @@ if ($_POST && is_object($ticket) && $ticket->getId()) {
                     );
             if ($messageField->isAttachmentsEnabled())
                 $vars['files'] = $attachments->getFiles();
+            else
+                $vars['attachments_disabled'] = true;
             if (isset($_POST['draft_id']))
                 $vars['draft_id'] = $_POST['draft_id'];
 

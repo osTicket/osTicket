@@ -1716,6 +1716,14 @@ implements TemplateVariable {
             $entry->ip_address = $vars['ip_address'];
 
         /************* ATTACHMENTS *****************/
+        $webClient = isset($vars['origin'])
+            && !strcasecmp($vars['origin'], 'Web')
+            && $vars['userId'] && !$vars['staffId'];
+        $clientAttachmentsDisabled = $webClient
+            && !empty($vars['attachments_disabled']);
+        if ($clientAttachmentsDisabled)
+            $vars['files'] = $vars['attachments'] = array();
+
         // Drop stripped email inline images
         if ($vars['attachments']) {
             foreach ($vars['body']->getStrippedImages() as $cid) {
@@ -1731,7 +1739,8 @@ implements TemplateVariable {
         // Handle extracted embedded images (<img src="data:base64,..." />).
         // The extraction has already been performed in the ThreadEntryBody
         // class. Here they should simply be added to the attachments list
-        if ($atts = $vars['body']->getEmbeddedHtmlImages()) {
+        if (!$clientAttachmentsDisabled
+                && ($atts = $vars['body']->getEmbeddedHtmlImages())) {
             if (!is_array($vars['attachments']))
                 $vars['attachments'] = array();
             foreach ($atts as $info) {
@@ -1739,16 +1748,13 @@ implements TemplateVariable {
             }
         }
 
-        $webClient = isset($vars['origin'])
-            && !strcasecmp($vars['origin'], 'Web')
-            && $vars['userId'] && !$vars['staffId'];
         $emailMessage = isset($vars['origin'])
             && !strcasecmp($vars['origin'], 'Email');
         $allowedFileIds = null;
         if ($webClient || $emailMessage) {
             $allowedFileIds = array();
         }
-        if ($webClient) {
+        if ($webClient && !$clientAttachmentsDisabled) {
             $thread = Thread::lookup($vars['threadId']);
             $ticket = $thread ? $thread->getObject() : null;
             $draft = isset($vars['draft_id']) && is_numeric($vars['draft_id'])
