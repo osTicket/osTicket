@@ -28,6 +28,7 @@ Bootstrap::loadCode();
 Bootstrap::connect();
 
 # Global Override when behind a proxy
+$_SERVER['OSTICKET_PROXY_PEER'] = $_SERVER['REMOTE_ADDR'];
 $_SERVER['REMOTE_ADDR'] = osTicket::get_client_ip();
 $_SERVER['SERVER_PORT'] = osTicket::get_client_port();
 

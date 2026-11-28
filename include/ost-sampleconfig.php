@@ -128,6 +128,8 @@ define('TABLE_PREFIX','%CONFIG-PREFIX');
 # upstream proxies to trust. Wildcard "*" (not recommended) can be used to
 # trust all chained IPs as proxies in cases that ISP/host doesn't provide
 # IPs of loadbalancers or proxies.
+# HTTPS detection requires explicit proxy IPs or CIDRs; wildcard is ignored.
+# The proxy must replace client-supplied X-Forwarded-Proto before forwarding.
 #
 # References:
 # http://en.wikipedia.org/wiki/X-Forwarded-For
