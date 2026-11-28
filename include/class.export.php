@@ -882,6 +882,13 @@ class TicketZipExporter {
         $this->tmpfiles = array();
     }
 
+    private function archiveFilename($filename) {
+        $filename = preg_replace('/[\x00-\x1f\x7f]/', '_', (string) $filename);
+        $filename = basename(str_replace('\\', '/', $filename));
+        return ($filename === '' || $filename === '.' || $filename === '..')
+            ? 'attachment' : $filename;
+    }
+
     function addTicket($ticket, $zip, $prefix, $notes=true, $psize=null) {
         require_once(INCLUDE_DIR.'class.pdf.php');
 
@@ -902,7 +909,7 @@ class TicketZipExporter {
             ->select_related('file');
 
         foreach ($attachments as $att) {
-            $zip->addFromString("{$prefix}/{$att->getFilename()}",
+            $zip->addFromString("{$prefix}/{$this->archiveFilename($att->getFilename())}",
                 $att->getFile()->getData());
         }
 
@@ -913,7 +920,7 @@ class TicketZipExporter {
             foreach ($answers as $answer) {
                 $field = $answer->getField();
                 foreach ($field->getAttachments() as $a)
-                    $zip->addFromString("{$prefix}/{$a->getFilename()}",
+                    $zip->addFromString("{$prefix}/{$this->archiveFilename($a->getFilename())}",
                             $a->getFile()->getData());
             }
         }
@@ -939,7 +946,7 @@ class TicketZipExporter {
             ->select_related('file');
 
         foreach ($attachments as $att) {
-            $zip->addFromString("{$prefix}/{$task->getNumber()}/{$att->getFilename()}",
+            $zip->addFromString("{$prefix}/{$task->getNumber()}/{$this->archiveFilename($att->getFilename())}",
                 $att->getFile()->getData());
         }
         // Include custom fields attachments
@@ -949,7 +956,7 @@ class TicketZipExporter {
             foreach ($answers as $answer) {
                 $field = $answer->getField();
                 foreach ($field->getAttachments() as $a)
-                    $zip->addFromString("{$prefix}/{$task->getNumber()}/{$a->getFilename()}",
+                    $zip->addFromString("{$prefix}/{$task->getNumber()}/{$this->archiveFilename($a->getFilename())}",
                             $a->getFile()->getData());
             }
         }
