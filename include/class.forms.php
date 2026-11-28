@@ -3956,7 +3956,7 @@ class FileUploadField extends FormField {
 
         require_once(INCLUDE_DIR.'class.uploadlimit.php');
         if (!AnonymousUploadLimiter::reserve($file['size']))
-            throw new FileUploadError(__('Upload limit reached. Please try again later.'));
+            Http::response(429, 'Upload limit reached. Please try again later.');
 
         return AttachmentFile::upload($file);
     }
