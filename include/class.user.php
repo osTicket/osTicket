@@ -580,6 +580,8 @@ implements TemplateVariable, Searchable {
         foreach ($forms as $entry) {
             $fields = $entry->getFields();
             foreach ($fields as $field) {
+                if (!$isEditable($field))
+                    continue;
                 $changes = $field->getChanges();
                 if ((is_array($changes) && $changes[0]) || $changes && !is_array($changes)) {
                     $type = array('type' => 'edited', 'key' => $field->getLabel());

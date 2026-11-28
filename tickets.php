@@ -58,12 +58,13 @@ if ($_POST && is_object($ticket) && $ticket->getId()) {
             }
         }
         if (!$errors) {
+            $isEditable = function ($f) {
+                return $f->isVisibleToUsers()
+                    && $f->isEditableToUsers();
+            };
             foreach ($forms as $form) {
-                $changes += $form->getChanges();
-                $form->saveAnswers(function ($f) {
-                        return $f->isVisibleToUsers()
-                         && $f->isEditableToUsers(); });
-
+                $changes += $form->getChanges($isEditable);
+                $form->saveAnswers($isEditable);
             }
             if ($changes) {
               $user = User::lookup($thisclient->getId());

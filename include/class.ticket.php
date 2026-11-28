@@ -3799,15 +3799,16 @@ implements RestrictedAccess, Threadable, Searchable {
 
         // Validate dynamic meta-data
         $forms = DynamicFormEntry::forTicket($this->getId());
+        $isEditable = function($f) {
+            return $f->isVisibleToStaff() && $f->isEditableToStaff();
+        };
         foreach ($forms as $form) {
             // Don't validate deleted forms
             if (!in_array($form->getId(), $vars['forms']))
                 continue;
             $form->filterFields(function($f) { return !$f->isStorable(); });
             $form->setSource($_POST);
-            if (!$form->isValid(function($f) {
-                return $f->isVisibleToStaff() && $f->isEditableToStaff();
-            })) {
+            if (!$form->isValid($isEditable)) {
                 $errors = array_merge($errors, $form->errors());
             }
         }
@@ -3852,7 +3853,7 @@ implements RestrictedAccess, Threadable, Searchable {
 
         // Update dynamic meta-data
         foreach ($forms as $form) {
-            if ($C = $form->getChanges())
+            if ($C = $form->getChanges($isEditable))
                 $changes['fields'] = ($changes['fields'] ?: array()) + $C;
             // Only generic forms can be removed from a ticket. Core forms
             // remain attached even if their IDs are omitted from the post.
@@ -3863,10 +3864,7 @@ implements RestrictedAccess, Threadable, Searchable {
             }
             else {
                 $form->set('sort', $idx);
-                $form->saveAnswers(function($f) {
-                        return $f->isVisibleToStaff()
-                        && $f->isEditableToStaff(); }
-                        );
+                $form->saveAnswers($isEditable);
             }
         }
 
@@ -3897,16 +3895,19 @@ implements RestrictedAccess, Threadable, Searchable {
        if (!($field = $form->getField('field')))
            return null;
 
+       if ($field->answer && !$field->isEditableToStaff()) {
+           $errors['field'] = sprintf(__('%s can not be edited'),
+                   __($field->getLabel()));
+           return false;
+       }
+
        $updateDuedate = false;
        if (!($changes = $field->getChanges()))
            $errors['field'] = sprintf(__('%s is already assigned this value'),
                    __($field->getLabel()));
        else {
            if ($field->answer) {
-               if (!$field->isEditableToStaff())
-                   $errors['field'] = sprintf(__('%s can not be edited'),
-                           __($field->getLabel()));
-               elseif (!$field->save(true))
+               if (!$field->save(true))
                    $errors['field'] =  __('Unable to update field');
 
                // Strip tags from TextareaFields to ensure event data is not

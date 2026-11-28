@@ -1371,12 +1371,13 @@ class Task extends TaskModel implements RestrictedAccess, Threadable {
         if (!$forms || !$this->checkStaffPerm($thisstaff, Task::PERM_EDIT))
             return false;
 
+        $isEditable = function($f) {
+            return $f->isVisibleToStaff() && $f->isEditableToStaff();
+        };
 
         foreach ($forms as $form) {
             $form->setSource($vars);
-            if (!$form->isValid(function($f) {
-                return $f->isVisibleToStaff() && $f->isEditableToStaff();
-            }, array('mode'=>'edit'))) {
+            if (!$form->isValid($isEditable, array('mode'=>'edit'))) {
                 $errors = array_merge($errors, $form->errors());
             }
         }
@@ -1387,8 +1388,8 @@ class Task extends TaskModel implements RestrictedAccess, Threadable {
         // Update dynamic meta-data
         $changes = array();
         foreach ($forms as $f) {
-            $changes += $f->getChanges();
-            $f->save();
+            $changes += $f->getChanges($isEditable);
+            $f->saveAnswers($isEditable);
         }
 
 
@@ -1417,15 +1418,18 @@ class Task extends TaskModel implements RestrictedAccess, Threadable {
         if (!($field = $form->getField('field')))
             return null;
 
+        if ($field->answer && !$field->isEditableToStaff()) {
+            $errors['field'] = sprintf(__('%s can not be edited'),
+                    __($field->getLabel()));
+            return false;
+        }
+
         if (!($changes = $field->getChanges()))
             $errors['field'] = sprintf(__('%s is already assigned this value'),
                     __($field->getLabel()));
         else {
             if ($field->answer) {
-                if (!$field->isEditableToStaff())
-                    $errors['field'] = sprintf(__('%s can not be edited'),
-                            __($field->getLabel()));
-                elseif (!$field->save(true))
+                if (!$field->save(true))
                     $errors['field'] =  __('Unable to update field');
                 $changes['fields'] = array($field->getId() => $changes);
             } else {
