@@ -21,7 +21,15 @@ require_once INCLUDE_DIR.'ajax.tickets.php';
 
 class OrgsAjaxAPI extends AjaxController {
 
+    private function requireDirectoryAccess() {
+        global $thisstaff;
+
+        if (!$thisstaff || !$thisstaff->hasPerm(User::PERM_DIRECTORY))
+            Http::response(403, 'Permission Denied');
+    }
+
     function search($type = null) {
+        $this->requireDirectoryAccess();
 
         if(!isset($_REQUEST['q'])) {
             Http::response(400, 'Query argument is required');
@@ -247,10 +255,12 @@ class OrgsAjaxAPI extends AjaxController {
     }
 
     function lookup() {
+        $this->requireDirectoryAccess();
         return $this->_lookupform();
     }
 
     function selectOrg($id) {
+        $this->requireDirectoryAccess();
 
         if ($id) $org = Organization::lookup($id);
 
@@ -274,6 +284,9 @@ class OrgsAjaxAPI extends AjaxController {
     }
 
     function _lookupform($form=null, $info=array()) {
+
+        if ($_POST && !empty($_POST['orgid']))
+            $this->requireDirectoryAccess();
 
         if (!$info or !$info['title'])
             $info += array('title' => __('Organization Lookup'));
