@@ -84,6 +84,8 @@ class TnefStreamReader implements Iterator {
 
     protected function _geti($bits) {
         $bytes = $bits / 8;
+        if ($this->pos < 0 || $this->pos + $bytes > $this->length)
+            throw new TnefException('Truncated TNEF stream');
 
         switch($bytes) {
         case 1:
@@ -103,6 +105,9 @@ class TnefStreamReader implements Iterator {
     }
 
     protected function _getx($bytes) {
+        if ($bytes < 0 || $this->pos < 0
+                || $this->pos + $bytes > $this->length)
+            throw new TnefException('Truncated TNEF stream');
         $value = substr($this->stream, $this->pos, $bytes);
         $this->pos += $bytes;
 
@@ -110,6 +115,9 @@ class TnefStreamReader implements Iterator {
     }
 
     protected function skip($bytes) {
+        if ($bytes < 0 || $this->pos < 0
+                || $this->pos + $bytes > $this->length)
+            throw new TnefException('Truncated TNEF stream');
         $this->pos += $bytes;
     }
 
@@ -256,6 +264,7 @@ class TnefAttribute {
 
 class TnefAttributeStreamReader extends TnefStreamReader {
     var $count = 0;
+    const MAX_PROPERTY_VALUES = 4096;
 
     const TypeUnspecified = 0x0;
     const TypeNull = 0x0001;
@@ -283,6 +292,9 @@ class TnefAttributeStreamReader extends TnefStreamReader {
         $this->push($stream);
         /* Number of attributes. */
         $this->count = $this->_geti(32);
+        // Every attribute needs at least a four-byte type and name.
+        if ($this->count > intdiv($this->length - $this->pos, 4))
+            throw new TnefException('Invalid TNEF attribute count');
     }
 
     function valid() {
@@ -449,6 +461,16 @@ class TnefAttributeStreamReader extends TnefStreamReader {
         } else {
             $value = array();
             $k = $this->_geti(32);
+            $zeroSize = in_array($data_type, array(
+                self::TypeUnspecified, self::TypeNull, self::TypeError), true);
+            // Zero-size values otherwise let a tiny payload create an
+            // arbitrarily large PHP array. Other values need at least four
+            // bytes each, even when their encoded length is variable.
+            if ($k > self::MAX_PROPERTY_VALUES
+                    || ($zeroSize && $k > 1)
+                    || (!$zeroSize && $k > intdiv(
+                        $this->length - $this->pos, 4)))
+                throw new TnefException('Invalid TNEF property value count');
             for ($i=0; $i < $k; $i++)
                 $value[] = $this->readPhpValue($data_type);
         }
