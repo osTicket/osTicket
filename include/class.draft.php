@@ -214,8 +214,10 @@ class Draft extends VerySimpleModel {
      * are cleaned up.
      */
     static function deleteForNamespace($namespace, $staff_id=false) {
+        // Match exactly the same draft rows for references and draft deletion.
+        // Callers may provide an explicit LIKE wildcard for a whole group.
         $attachments = Attachment::objects()
-            ->filter(array('draft__namespace__startswith' => $namespace));
+            ->filter(array('draft__namespace__like' => $namespace));
         if ($staff_id)
             $attachments->filter(array('draft__staff_id' => $staff_id));
 
