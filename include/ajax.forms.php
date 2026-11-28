@@ -146,6 +146,16 @@ class DynamicFormsAjaxAPI extends AjaxController {
         if (!$allowed)
             Http::response(403, 'Permission Denied');
 
+        // The editor exposes this action only for stale answers from fields
+        // removed from their form. Current or read-only answers must remain.
+        $fields = $entry->getFields();
+        $field = isset($fields[$field_id]) ? $fields[$field_id] : null;
+        $answer = $field ? $field->getAnswer() : null;
+        if (!$field || !$field->isEnabled() || !$field->isStorable()
+                || !$field->isEditableToStaff() || !$answer
+                || !$answer->isDeleted())
+            Http::response(403, 'Permission Denied');
+
         $ent->delete();
     }
 
