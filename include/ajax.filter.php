@@ -5,6 +5,11 @@ require_once(INCLUDE_DIR . 'class.filter.php');
 class FilterAjaxAPI extends AjaxController {
 
     function getFilterActionForm($type) {
+        global $thisstaff;
+
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Access Denied');
+
         if (!($A = FilterAction::lookupByType($type)))
             Http::response(404, 'No such filter action type');
 
