@@ -120,6 +120,7 @@ class TasksAjaxAPI extends AjaxController {
 
             if ($isvalid) {
                 $vars = $_POST;
+                unset($vars['attachments'], $vars['files']);
                 $vars['default_formdata'] = $form->getClean();
                 $vars['internal_formdata'] = $iform->getClean();
                 $desc = $form->getField('description');
@@ -910,9 +911,9 @@ class TasksAjaxAPI extends AjaxController {
             switch ($_POST['a']) {
             case 'postnote':
                 $vars = $_POST;
+                unset($vars['attachments'], $vars['files']);
                 $attachments = $note_form->getField('attachments')->getFiles();
-                $vars['files'] = array_merge(
-                    $vars['files'] ?: array(), $attachments);
+                $vars['files'] = $attachments;
                 if(($note=$task->postNote($vars, $errors, $thisstaff))) {
                     $msg=__('Note posted successfully');
                     // Clear attachment list

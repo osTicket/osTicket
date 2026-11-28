@@ -1871,6 +1871,7 @@ class TicketsAjaxAPI extends AjaxController {
 
             if ($isvalid) {
                 $vars = $_POST;
+                unset($vars['attachments'], $vars['files']);
                 $vars['object_id'] = $ticket->getId();
                 $vars['object_type'] = ObjectModel::OBJECT_TYPE_TICKET;
                 $vars['default_formdata'] = $form->getClean();
@@ -1964,11 +1965,11 @@ class TicketsAjaxAPI extends AjaxController {
 
         if ($_POST) {
             $vars = $_POST;
+            unset($vars['attachments'], $vars['files']);
             switch ($_POST['a']) {
             case 'postnote':
                 $attachments = $note_attachments_form->getField('attachments')->getFiles();
-                $vars['files'] = array_merge(
-                    $vars['files'] ?: array(), $attachments);
+                $vars['files'] = $attachments;
                 if (($note=$task->postNote($vars, $errors, $thisstaff))) {
                     $msg=__('Note posted successfully');
                     // Clear attachment list
@@ -1983,8 +1984,7 @@ class TicketsAjaxAPI extends AjaxController {
                 break;
             case 'postreply':
                 $attachments = $reply_attachments_form->getField('attachments')->getFiles();
-                $vars['files'] = array_merge(
-                    $vars['files'] ?: array(), $attachments);
+                $vars['files'] = $attachments;
                 if (($response=$task->postReply($vars, $errors))) {
                     $msg=__('Update posted successfully');
                     // Clear attachment list
