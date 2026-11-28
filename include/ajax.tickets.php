@@ -26,7 +26,7 @@ class TicketsAjaxAPI extends AjaxController {
     function lookup($wildcard=false) {
         global $thisstaff;
 
-        $limit = isset($_REQUEST['limit']) ? (int) $_REQUEST['limit']:25;
+        $limit = $this->lookupLimit();
         $tickets=array();
         // Bail out of query is empty
         if (!$_REQUEST['q'])
@@ -52,6 +52,13 @@ class TicketsAjaxAPI extends AjaxController {
         if (strlen(Format::searchable($q)) < 3)
             return $this->encode(array());
 
+        // Ticket numbers and email addresses have direct lookup paths. Avoid
+        // building the full-text join and UNION for these unambiguous terms.
+        if (preg_match('/^\d+$/D', trim($q)))
+            return $this->lookupByNumber($limit, $visibility);
+        if (Validator::is_emailish($q))
+            return $this->lookupByEmail($limit, $visibility);
+
         global $ost;
         $hits = $ost->searcher->find($q, $hits, false, ['boolean' => $wildcard]);
 
@@ -62,10 +69,8 @@ class TicketsAjaxAPI extends AjaxController {
         elseif (preg_match('/(.*@.{2,})|(.{2,}@.*)/', $q, $T)) {
             $hits = $this->lookupByEmail($limit, $visibility, $hits);
         }
-        elseif (!$wildcard && !count($hits) && preg_match('`^[a-zA-Z0-9]+$`u', $q)) {
-            // Do wild-card fulltext search
-            $_REQUEST['q'] = $q.'*';
-            return $this->lookup(true);
+        else {
+            $retryWildcard = !$wildcard && preg_match('`^[a-zA-Z0-9]+$`u', $q);
         }
 
         // TODO: Why not aggregate based on relationship?
@@ -83,7 +88,7 @@ class TicketsAjaxAPI extends AjaxController {
                     'collaborators'=>$T['collaborators'],
                     'entries'=>$T['entries'],
                     'mergeType'=>Ticket::getMergeTypeByFlag($T['flags']),
-                    'children'=>count(Ticket::getChildTickets($T['ticket_id'])) > 0 ? true : false,
+                    'children'=>false,
                     'matches'=>$_REQUEST['q']);
             }
             else {
@@ -91,6 +96,13 @@ class TicketsAjaxAPI extends AjaxController {
                     'info'=>"$email ($count)", 'matches'=>$_REQUEST['q']);
             }
         }
+        if (!$tickets && !empty($retryWildcard)) {
+            // The first result query was empty. Retry without a separate
+            // COUNT(*) query over the full-text search and its joins.
+            $_REQUEST['q'] = $q.'*';
+            return $this->lookup(true);
+        }
+        $this->markChildren($tickets);
         $tickets = array_values($tickets);
 
         return $this->json_encode($tickets);
@@ -100,7 +112,7 @@ class TicketsAjaxAPI extends AjaxController {
         global $thisstaff;
 
         if (!$limit)
-            $limit = isset($_REQUEST['limit']) ? (int) $_REQUEST['limit']:25;
+            $limit = $this->lookupLimit();
 
         $tickets=array();
         // Bail out of query is empty
@@ -108,6 +120,8 @@ class TicketsAjaxAPI extends AjaxController {
             return $this->json_encode($tickets);
 
         $q = trim($_REQUEST['q']);
+        if (strlen(Format::searchable($q)) < 3)
+            return $this->json_encode($tickets);
 
         if (!$visibility)
             $visibility = $thisstaff->getTicketsVisibility();
@@ -140,19 +154,39 @@ class TicketsAjaxAPI extends AjaxController {
                 'collaborators'=>$T['collaborators'],
                 'entries'=>$T['entries'],
                 'mergeType'=>Ticket::getMergeTypeByFlag($T['flags']),
-                'children'=>count(Ticket::getChildTickets($T['ticket_id'])) > 0 ? true : false,
+                'children'=>false,
                 'matches'=>$_REQUEST['q']);
         }
+        $this->markChildren($tickets);
         $tickets = array_values($tickets);
 
         return $this->json_encode($tickets);
+    }
+
+    private function markChildren(&$tickets) {
+        $ticketIds = array();
+        foreach ($tickets as $key => $ticket) {
+            if (isset($ticket['ticket_id']))
+                $ticketIds[$ticket['ticket_id']] = $key;
+        }
+        if (!$ticketIds)
+            return;
+
+        $parents = Ticket::objects()
+            ->filter(array('ticket_pid__in' => array_keys($ticketIds)))
+            ->values_flat('ticket_pid')
+            ->distinct('ticket_pid');
+        foreach ($parents as $row) {
+            list($parentId) = $row;
+            $tickets[$ticketIds[$parentId]]['children'] = true;
+        }
     }
 
     function lookupByEmail($limit=false, $visibility=false, $matches=false) {
         global $thisstaff;
 
         if (!$limit)
-            $limit = isset($_REQUEST['limit']) ? (int) $_REQUEST['limit']:25;
+            $limit = $this->lookupLimit();
 
         $tickets=array();
         // Bail out of query is empty
@@ -160,6 +194,8 @@ class TicketsAjaxAPI extends AjaxController {
             return $this->json_encode($tickets);
 
         $q = trim($_REQUEST['q']);
+        if (strlen(Format::searchable($q)) < 3)
+            return $this->json_encode($tickets);
 
         if (!$visibility)
             $visibility = $thisstaff->getTicketsVisibility();
@@ -174,7 +210,9 @@ class TicketsAjaxAPI extends AjaxController {
                 'entries' => SqlAggregate::COUNT('thread__entries__id', true),
             ))
             ->filter($visibility)
-            ->filter(array('user__default_email__address__contains' => $q))
+            ->filter(filter_var($q, FILTER_VALIDATE_EMAIL) !== false
+                ? array('user__default_email__address' => $q)
+                : array('user__default_email__address__contains' => $q))
             ->order_by('user__default_email__address')
             ->limit($limit);
 

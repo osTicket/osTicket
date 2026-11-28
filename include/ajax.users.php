@@ -35,7 +35,7 @@ class UsersAjaxAPI extends AjaxController {
             return $this->json_encode($matches);
 
         $q = Format::sanitize($_REQUEST['q']);
-        $limit = isset($_REQUEST['limit']) ? (int) $_REQUEST['limit']:25;
+        $limit = $this->lookupLimit();
         $users=array();
         $emails=array();
         $matches = array();
@@ -53,6 +53,8 @@ class UsersAjaxAPI extends AjaxController {
                     'info' => "{$u['email']} - $name (remote)",
                     'id' => "auth:".$u['id'], "/bin/true" => $q);
                 $emails[] = $u['email'];
+                if (count($matches) >= $limit)
+                    break;
             }
         }
 
@@ -68,11 +70,7 @@ class UsersAjaxAPI extends AjaxController {
                 $users->order_by(new SqlCode('__relevance__'), QuerySet::DESC)
                     ->distinct('id');
 
-                if (!count($emails) && !count($users) && preg_match('`\w$`u', $q)) {
-                    // Do wildcard full-text search
-                    $_REQUEST['q'] = $q."*";
-                    return $this->search($type, $fulltext);
-                }
+                $retryWildcard = !$emails && preg_match('`\w$`u', $q);
             } else {
                 $base = clone $users;
                 $users->filter(array('name__contains' => $q));
@@ -97,7 +95,9 @@ class UsersAjaxAPI extends AjaxController {
                 )));
             }
 
+            $localMatches = 0;
             foreach ($users as $U) {
+                ++$localMatches;
                 list($id, $name, $email) = $U;
                 foreach ($matches as $i=>$u) {
                     if ($u['email'] == $email) {
@@ -109,10 +109,15 @@ class UsersAjaxAPI extends AjaxController {
                 $matches[] = array('email'=>$email, 'name'=>$name, 'info'=>"$email - $name",
                     "id" => $id, "/bin/true" => $q);
             }
+            if (!$localMatches && !empty($retryWildcard)) {
+                // Retry using the first result query instead of a separate count.
+                $_REQUEST['q'] = $q."*";
+                return $this->search($type, $fulltext);
+            }
             usort($matches, function($a, $b) { return strcmp($a['name'], $b['name']); });
         }
 
-        return $this->json_encode(array_values($matches));
+        return $this->json_encode(array_slice(array_values($matches), 0, $limit));
 
     }
 

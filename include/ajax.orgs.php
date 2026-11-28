@@ -39,7 +39,7 @@ class OrgsAjaxAPI extends AjaxController {
             return $this->json_encode(array());
 
         $q = Format::sanitize($_REQUEST['q']);
-        $limit = isset($_REQUEST['limit']) ? (int) $_REQUEST['limit']:25;
+        $limit = $this->lookupLimit();
 
         if (strlen(Format::searchable($q)) < 3)
             return $this->encode(array());
@@ -53,17 +53,17 @@ class OrgsAjaxAPI extends AjaxController {
         $orgs->order_by(new SqlCode('__relevance__'), QuerySet::DESC)
             ->distinct('id');
 
-        if (!count($orgs) && preg_match('`\w$`u', $q)) {
-            // Do wildcard full-text search
-            $_REQUEST['q'] = $q."*";
-            return $this->search($type);
-        }
-
         $matched = array();
         foreach ($orgs as $O) {
             list($id, $name) = $O;
             $matched[] = array('name' => Format::htmlchars($name), 'info' => $name,
                 'id' => $id, '/bin/true' => Format::htmlchars($q));
+        }
+
+        if (!$matched && preg_match('`\w$`u', $q)) {
+            // Retry using the first result query instead of a separate count.
+            $_REQUEST['q'] = $q."*";
+            return $this->search($type);
         }
 
         return $this->json_encode(array_values($matched));

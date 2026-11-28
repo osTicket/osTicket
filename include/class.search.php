@@ -332,8 +332,8 @@ class MysqlSearchBackend extends SearchBackend {
 
         // MySQL usually doesn't handle words shorter than three letters
         // (except with special configuration)
-        if (strlen($query) < 3)
-            return $criteria;
+        if (strlen(trim($query)) < 3)
+            return (clone $criteria)->extra(array('where' => array('1=0')));
 
         $criteria = clone $criteria;
 

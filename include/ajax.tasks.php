@@ -26,8 +26,10 @@ class TasksAjaxAPI extends AjaxController {
     function lookup() {
         global $thisstaff;
 
-        $limit = isset($_REQUEST['limit']) ? (int) $_REQUEST['limit']:25;
+        $limit = $this->lookupLimit();
         $tasks = array();
+        if (!isset($_REQUEST['q']) || $_REQUEST['q'] === '')
+            return $this->json_encode($tasks);
 
         $visibility = Q::any(array(
             'staff_id' => $thisstaff->getId(),
