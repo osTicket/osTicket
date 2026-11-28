@@ -136,12 +136,13 @@ class Attachment extends VerySimpleModel {
             return $task && $staff && $task->checkStaffPerm($staff);
         }
         if ($type == ObjectModel::OBJECT_TYPE_USER)
-            return $staff || ($client && $client->getId() == $id);
+            return ($staff && $staff->hasPerm(User::PERM_DIRECTORY))
+                || ($client && $client->getId() == $id);
         if ($type == ObjectModel::OBJECT_TYPE_ORG)
-            return (bool) $staff;
-        // Other form owners (such as company and list entries) have staff
-        // interfaces but no client ticket/task access contract.
-        return $form && (bool) $staff;
+            return $staff && $staff->hasPerm(User::PERM_DIRECTORY);
+        // Other form owners (such as company and list entries) are managed
+        // in admin interfaces rather than the agent directory.
+        return $form && $staff && $staff->isAdmin();
     }
 
     static function lookupByFileHash($hash, $objectId=0) {
