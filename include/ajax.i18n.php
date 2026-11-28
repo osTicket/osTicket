@@ -39,6 +39,11 @@ class i18nAjaxAPI extends AjaxController {
     }
 
     function getTranslations($tag) {
+        global $thisstaff;
+
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Administrator access required');
+
         $t = CustomDataTranslation::allTranslations($tag);
         $phrases = array();
         $lm = 0;
@@ -56,8 +61,8 @@ class i18nAjaxAPI extends AjaxController {
     function updateTranslations($tag) {
         global $thisstaff, $cfg;
 
-        if (!$thisstaff)
-            Http::response(403, "Agent login required");
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Administrator access required');
         if (!$_POST)
             Http::response(422, "No translations found to update");
 
