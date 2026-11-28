@@ -72,6 +72,7 @@ class UserManager extends Module {
             break;
 
         case 'export':
+            require_once INCLUDE_DIR . 'class.export.php';
             $stream = $options['file'] ?: 'php://stdout';
             if (!($this->stream = fopen($stream, 'c')))
                 $this->fail("Unable to open output file [{$options['file']}]");
@@ -79,7 +80,9 @@ class UserManager extends Module {
             fputcsv($this->stream, array('Name', 'Email'), ",", "\"", "");
             foreach (User::objects() as $user)
                 fputcsv($this->stream,
-                        array((string) $user->getName(), $user->getEmail()), ",", "\"", "");
+                        array_map(array('CsvExporter', 'escapeCell'),
+                            array((string) $user->getName(), $user->getEmail())),
+                        ",", "\"", "");
             break;
 
         case 'activate':

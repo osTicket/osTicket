@@ -617,13 +617,22 @@ class CsvExporter extends Exporter {
     }
 
     function escape($data) {
-        return $data;
-        // Escape formula, commands etc.
-        return array_map(function($v) {
-                if (preg_match('/^[=\-+@].*/', $v))
-                    return "'".$v;
-                return $v;
-                }, $data);
+        return array_map(array('CsvExporter', 'escapeCell'), $data);
+    }
+
+    static function escapeCell($value) {
+        if (is_object($value) && method_exists($value, '__toString'))
+            $text = (string) $value;
+        elseif (is_scalar($value))
+            $text = (string) $value;
+        else
+            return $value;
+        // A spreadsheet may ignore leading control or whitespace characters
+        // before interpreting a formula. Keep the original value after a
+        // leading apostrophe so the exported cell is treated as text.
+        if (preg_match('/\A(?:[\x00-\x20]*[=+\-@]|[\t\r\n])/', $text))
+            return "'".$text;
+        return $value;
     }
 
     function write($data) {
@@ -732,15 +741,13 @@ class CsvResultsExporter extends ResultSetExporter {
         $delimiter = $this->getDelimiter();
         // Output a UTF-8 BOM (byte order mark)
         fputs($this->output, chr(0xEF) . chr(0xBB) . chr(0xBF));
-        fputcsv($this->output, $this->getHeaders(), $delimiter, "\"", "");
-        while ($row=$this->next())
-            fputcsv($this->output, array_map(
-                function($v){
-                    if (preg_match('/^[=\-+@].*/', $v))
-                        return "'".$v;
-                    return $v;
-                }, $row),
+        fputcsv($this->output,
+            array_map(array('CsvExporter', 'escapeCell'), $this->getHeaders()),
             $delimiter, "\"", "");
+        while ($row=$this->next())
+            fputcsv($this->output,
+                array_map(array('CsvExporter', 'escapeCell'), $row),
+                $delimiter, "\"", "");
 
         if (!$tmp)
             fclose($this->output);

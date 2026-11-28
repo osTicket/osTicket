@@ -87,18 +87,20 @@ class AgentManager extends Module {
             break;
 
         case 'export':
+            require_once INCLUDE_DIR . 'class.export.php';
             $stream = $options['file'] ?: 'php://stdout';
             if (!($this->stream = fopen($stream, 'c')))
                 $this->fail("Unable to open output file [{$options['file']}]");
 
             fputcsv($this->stream, array('First Name', 'Last Name', 'Email', 'UserName'), ",", "\"", "");
             foreach ($this->getAgents($options) as $agent)
-                fputcsv($this->stream, array(
-                    $agent->getFirstName(),
-                    $agent->getLastName(),
-                    $agent->getEmail(),
-                    $agent->getUserName(),
-                ), ",", "\"", "");
+                fputcsv($this->stream,
+                    array_map(array('CsvExporter', 'escapeCell'), array(
+                        $agent->getFirstName(),
+                        $agent->getLastName(),
+                        $agent->getEmail(),
+                        $agent->getUserName(),
+                    )), ",", "\"", "");
             break;
 
         case 'list':

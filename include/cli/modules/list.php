@@ -51,6 +51,7 @@ class ListManager extends Module {
                     $this->fail($status);
                 break;
             case 'export':
+                require_once INCLUDE_DIR . 'class.export.php';
 
                 if (!$list)
                     $this->fail("List ID required for export");
@@ -61,9 +62,11 @@ class ListManager extends Module {
 
                 fputcsv($this->stream, array('Value', 'Abbrev'), ",", "\"", "");
                 foreach ($list->getItems() as $item)
-                    fputcsv($this->stream, array(
-                                (string) $item->getValue(),
-                                $item->getAbbrev()), ",", "\"", "");
+                    fputcsv($this->stream,
+                        array_map(array('CsvExporter', 'escapeCell'), array(
+                            (string) $item->getValue(),
+                            $item->getAbbrev(),
+                        )), ",", "\"", "");
                 break;
             case 'show':
                 $lists = DynamicList::objects()->order_by('-type', 'name');
