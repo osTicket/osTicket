@@ -61,7 +61,6 @@ function db_connect($host, $user, $passwd, $options = array()) {
         $host = 'p:' . $host;
 
     // Connect
-    $start = microtime(true);
     // Specify the connection timeout (if defined)
     if (defined('DBCONNECT_TIMEOUT'))
         $__db->options(MYSQLI_OPT_CONNECT_TIMEOUT, DBCONNECT_TIMEOUT);
@@ -83,9 +82,6 @@ function db_connect($host, $user, $passwd, $options = array()) {
     $__db->set_charset('utf8');
 
     $__db->autocommit(true);
-
-    // Use connection timing to seed the random number generator
-    Misc::__rand_seed((microtime(true) - $start) * 1000000);
 
     return $__db;
 }

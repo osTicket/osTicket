@@ -42,21 +42,12 @@ class Misc {
         return substr($output, 0, $len);
 	}
 
-    static function __rand_seed($value=0) {
-        // Form a 32-bit figure for the random seed with the lower 16-bits
-        // the microseconds of the current time, and the upper 16-bits from
-        // received value
-        $seed = ((int) $value % 65535) << 16;
-        $seed += (int) ((double) microtime() * 1000000) % 65535;
-        mt_srand($seed);
-    }
-
     /* Helper used to generate ticket IDs */
     static function randNumber($len=6) {
         $number = '';
         for ($i=0; $i<$len; $i++) {
             $min = ($i == 0) ? 1 : 0;
-            $number .= mt_rand($min, 9);
+            $number .= random_int($min, 9);
         }
 
         return (int) $number;
