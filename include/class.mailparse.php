@@ -814,8 +814,38 @@ class EmailDataParser {
             // Typical email
             $data['message'] = $parser->getBody();
         }
-        $data['attachments'] = $parser->getAttachments();
+        $data['attachments'] = $this->checkAttachments($parser->getAttachments());
         return $data;
+    }
+
+    private function checkAttachments($attachments) {
+        global $cfg;
+
+        if (!$attachments)
+            return $attachments;
+
+        $field = new FileUploadField(array('configuration' => array(
+            'size' => $cfg->getMaxFileSize(),
+            'extensions' => $cfg->getAllowedFileTypes(),
+        )));
+        foreach ($attachments as &$file) {
+            // TNEF's declared size is not necessarily the decoded data size.
+            $file['size'] = strlen((string) ($file['data'] ?? ''));
+            if ($file['size'] > $cfg->getMaxFileSize())
+                $reason = __('File size is too large');
+            elseif (!$field->isValidFileType($file['name'], $file['type']))
+                $reason = __('File type is not allowed');
+            else
+                continue;
+
+            $file = array(
+                'name' => $file['name'],
+                'error' => sprintf(__('Unable to import attachment %s: %s'),
+                    $file['name'], $reason),
+            );
+        }
+        unset($file);
+        return $attachments;
     }
 
     private function attachOnParseError() {
@@ -833,7 +863,7 @@ class EmailDataParser {
             // Text thread entry body with the warning / error
             $data['message'] = new TextThreadEntryBody($error);
             // Add Mime message as  an Attachment
-            $data['attachments'][] = $parser->getMimeFile();
+            $data['attachments'] = $this->checkAttachments(array($parser->getMimeFile()));
             return $data;
         }
         return $this->err($error);
