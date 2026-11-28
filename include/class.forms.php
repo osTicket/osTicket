@@ -4043,12 +4043,45 @@ class FileUploadField extends FormField {
         if (!isset($this->attachments) && ($a = $this->getAnswer())
             && ($e = $a->getEntry()) && ($e->get('id'))
         ) {
-            $this->attachments = GenericAttachments::forIdAndType(
-                // Combine the field and entry ids to make the key
-                sprintf('%u', abs(crc32('E'.$this->get('id').$e->get('id')))),
-                'E');
+            // The legacy CRC key is not unique: distinct field/entry pairs
+            // can produce the same input (or collide as CRC32 values). The
+            // saved answer's file IDs are the ownership boundary.
+            $key = sprintf('%u', abs(crc32('E'.$this->get('id').$e->get('id'))));
+            $files = $a->get('value');
+            $files = is_array($files) ? $files : JsonDataParser::decode($files);
+            $ids = is_array($files) ? array_filter(array_map('intval',
+                array_keys($files))) : array();
+            $criteria = array('object_id' => $key, 'type' => 'E');
+            $query = Attachment::objects()->filter($criteria)->filter(
+                $ids ? array('file_id__in' => $ids) : array('file_id' => 0));
+            $this->attachments = new GenericAttachments(
+                array('Attachment', $criteria), $query);
         }
         return $this->attachments ?: array();
+    }
+
+    /** A colliding answer may still own the same attachment reference. */
+    private function hasOtherAttachmentOwner($fileId) {
+        if (!($answer = $this->getAnswer())
+                || !($entry = $answer->getEntry()))
+            return false;
+
+        $key = (int) sprintf('%u', abs(crc32('E'.$this->get('id').$entry->get('id'))));
+        $entryId = (int) $entry->get('id');
+        $fieldId = (int) $this->get('id');
+        $sql = 'SELECT answer.entry_id, answer.field_id, answer.value'
+            .' FROM '.FORM_ANSWER_TABLE.' answer'
+            ." WHERE CRC32(CONCAT('E', answer.field_id, answer.entry_id))=$key"
+            ." AND NOT (answer.entry_id=$entryId AND answer.field_id=$fieldId)";
+        if (!($result = db_query($sql)))
+            // Preserve the reference if ownership cannot be resolved.
+            return true;
+        while ($row = db_fetch_array($result)) {
+            $files = JsonDataParser::decode($row['value']);
+            if (is_array($files) && array_key_exists($fileId, $files))
+                return true;
+        }
+        return false;
     }
 
     function setAttachments(GenericAttachments $att) {
@@ -4134,7 +4167,13 @@ class FileUploadField extends FormField {
     function to_database($value) {
         $this->getAttachments();
         if (isset($this->attachments) && $this->attachments) {
-            $this->attachments->keepOnlyFileIds($value);
+            $keepers = (array) $value;
+            foreach ($this->attachments as $attachment) {
+                if (!isset($keepers[$attachment->file_id])
+                        && $this->hasOtherAttachmentOwner($attachment->file_id))
+                    $keepers[$attachment->file_id] = $attachment->getFilename();
+            }
+            $this->attachments->keepOnlyFileIds($keepers);
         }
         return JsonDataEncoder::encode($value) ?? NULL;
     }
@@ -4166,9 +4205,9 @@ class FileUploadField extends FormField {
     }
 
     function db_cleanup($field=false) {
-        if ($this->getAttachments()) {
-            $this->attachments->deleteAll();
-        }
+        foreach ($this->getAttachments() as $attachment)
+            if (!$this->hasOtherAttachmentOwner($attachment->file_id))
+                $attachment->delete();
     }
 
     function asVar($value, $id=false) {
