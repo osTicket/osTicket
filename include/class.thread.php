@@ -2392,6 +2392,10 @@ class ThreadEventType extends VerySimpleModel {
     }
 }
 
+// Preserve the legacy model name for plugins when PHP has not claimed it.
+if (!class_exists('Event', false))
+    class_alias('ThreadEventType', 'Event');
+
 class ThreadEvents extends InstrumentedList {
     function annul($event) {
         $event_id = ThreadEventType::getIdByName($event);
