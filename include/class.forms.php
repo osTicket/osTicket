@@ -5442,15 +5442,25 @@ class FileUploadWidget extends Widget {
                 $existing[$stored->getId()] = true;
         }
 
-        // Parse the files and make sure it's allowed.
-        foreach ($files as $id => $name) {
-            if (!isset($allowed[$id]))
-                continue;
+        $submitted = array_intersect_key($files, $allowed);
+        $new = array_diff_key($submitted, $existing);
+        if (!$thisstaff && $config['max'] && count($submitted) > $config['max']
+                && $new)
+            Http::response(422, 'Too many attachments for this field');
 
+        $storedFiles = array();
+        if (!$thisstaff && $new) {
+            foreach (AttachmentFile::objects()
+                ->filter(array('id__in' => array_keys($new))) as $stored)
+                $storedFiles[$stored->getId()] = $stored;
+        }
+
+        // Parse the files and make sure it's allowed.
+        foreach ($submitted as $id => $name) {
             // Session approval proves who uploaded the file, not that the
             // destination field accepts its stored size and type.
             if (!$thisstaff && !isset($existing[$id])) {
-                $stored = AttachmentFile::lookup((int) $id);
+                $stored = $storedFiles[$id] ?? null;
                 if (!$stored || $stored->getSize() > $config['size']
                         || !$this->field->isValidFileType(
                             $stored->getName(), $stored->getType())
@@ -5462,10 +5472,6 @@ class FileUploadWidget extends Widget {
             // Keep the values as the IDs
             $ids[$id] = $name ?: $allowed[$id];
         }
-
-        if (!$thisstaff && $config['max'] && count($ids) > $config['max']
-                && array_diff_key($ids, $existing))
-            Http::response(422, 'Too many attachments for this field');
 
         return $ids;
     }
