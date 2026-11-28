@@ -90,9 +90,11 @@ class StaffAjaxAPI extends AjaxController {
                     $errors['err'] =
                         __('Invalid reset token. Logout and try again');
                 elseif (!($ts = $_config->lastModified($rtoken))
-                        && ($cfg->getPwResetWindow() < (time() - strtotime($ts))))
+                        || ($cfg->getPwResetWindow() < (time() - strtotime($ts))))
                     $errors['err'] =
                         __('Invalid reset token. Logout and try again');
+                if ($errors['err'])
+                    unset($_SESSION['_staff']['reset-token']);
             }
             if (!$errors) {
                 try {

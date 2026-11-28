@@ -457,9 +457,11 @@ class ClientAccount extends UserAccount {
 				$errors['err'] =
 					__('Invalid reset token. Logout and try again');
 			elseif (!($ts = $_config->lastModified($rtoken))
-					&& ($cfg->getPwResetWindow() < (time() - strtotime($ts))))
+					|| ($cfg->getPwResetWindow() < (time() - strtotime($ts))))
 				$errors['err'] =
 					__('Invalid reset token. Logout and try again');
+			if ($errors['err'])
+				unset($_SESSION['_client']['reset-token']);
 		} elseif ($vars['passwd1'] || $vars['passwd2'] || $vars['cpasswd']) {
 
             if (!$vars['passwd1'])
