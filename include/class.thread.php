@@ -1739,22 +1739,29 @@ implements TemplateVariable {
             }
         }
 
-        $clientFileIds = null;
-        if (isset($vars['origin']) && !strcasecmp($vars['origin'], 'Web')
-                && $vars['userId'] && !$vars['staffId']) {
+        $webClient = isset($vars['origin'])
+            && !strcasecmp($vars['origin'], 'Web')
+            && $vars['userId'] && !$vars['staffId'];
+        $emailMessage = isset($vars['origin'])
+            && !strcasecmp($vars['origin'], 'Email');
+        $allowedFileIds = null;
+        if ($webClient || $emailMessage) {
+            $allowedFileIds = array();
+        }
+        if ($webClient) {
             $thread = Thread::lookup($vars['threadId']);
             $ticket = $thread ? $thread->getObject() : null;
             $draft = isset($vars['draft_id']) && is_numeric($vars['draft_id'])
                 ? Draft::lookup($vars['draft_id']) : null;
-            $clientFileIds = Draft::getClientAllowedFileIds(
+            $allowedFileIds = Draft::getClientAllowedFileIds(
                 $ticket instanceof Ticket ? $ticket->getId() : 0, $draft);
             // The file-upload widget has already checked these IDs against
             // the current session before passing them to this method.
             foreach ((array) $vars['files'] as $file) {
                 if ($file instanceof AttachmentFile)
-                    $clientFileIds[$file->getId()] = true;
+                    $allowedFileIds[$file->getId()] = true;
                 elseif (is_array($file) && isset($file['id']))
-                    $clientFileIds[$file['id']] = true;
+                    $allowedFileIds[$file['id']] = true;
             }
         }
 
@@ -1765,7 +1772,7 @@ implements TemplateVariable {
             // Emailed or API attachments
             $vars['attachments'],
             // Inline images (attached to the draft)
-            Draft::getAttachmentIds($body, $clientFileIds),
+            Draft::getAttachmentIds($body, $allowedFileIds),
         ) as $files
         ) {
             if (is_array($files)) {
@@ -1787,11 +1794,17 @@ implements TemplateVariable {
             }
         }
 
-        // A web client must not leave an unrelated CID in the stored body:
+        // Web and email messages must not retain unrelated CIDs:
         // mail and PDF rendering can resolve those keys independently.
-        if ($clientFileIds !== null) {
+        if ($allowedFileIds !== null) {
             $allowedKeys = array_fill_keys(array_map('strtolower',
                 array_keys($attached_files)), true);
+            foreach ($attached_files as $file) {
+                if (isset($file['cid'])
+                        && preg_match('/^([\\w.-]{32})(?:@|$)/',
+                            $file['cid'], $match))
+                    $allowedKeys[strtolower($match[1])] = true;
+            }
             $body = preg_replace_callback('/cid:([\\w.-]{32})/i',
                 function($match) use ($allowedKeys) {
                     return isset($allowedKeys[strtolower($match[1])])
