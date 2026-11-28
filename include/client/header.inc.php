@@ -75,13 +75,15 @@ if (osTicket::is_ie())
         $langs = Internationalization::rfc1766(array_keys($all_langs));
         $qs = array();
         parse_str($_SERVER['QUERY_STRING'], $qs);
+        $alternateUrl = Format::htmlchars('//'.$_SERVER['HTTP_HOST']
+            .$_SERVER['REQUEST_URI']);
         foreach ($langs as $L) {
             $qs['lang'] = $L; ?>
-        <link rel="alternate" href="//<?php echo $_SERVER['HTTP_HOST'] . htmlspecialchars($_SERVER['REQUEST_URI']); ?>?<?php
+        <link rel="alternate" href="<?php echo $alternateUrl; ?>?<?php
             echo http_build_query($qs); ?>" hreflang="<?php echo $L; ?>" />
 <?php
         } ?>
-        <link rel="alternate" href="//<?php echo $_SERVER['HTTP_HOST'] . htmlspecialchars($_SERVER['REQUEST_URI']); ?>"
+        <link rel="alternate" href="<?php echo $alternateUrl; ?>"
             hreflang="x-default" />
 <?php
     }
