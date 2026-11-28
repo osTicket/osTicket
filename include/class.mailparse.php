@@ -828,12 +828,13 @@ class EmailDataParser {
             'size' => $cfg->getMaxFileSize(),
             'extensions' => $cfg->getAllowedFileTypes(),
         )));
+        $allowed = $field->getConfiguration();
         foreach ($attachments as &$file) {
             // TNEF's declared size is not necessarily the decoded data size.
             $file['size'] = strlen((string) ($file['data'] ?? ''));
             if ($file['size'] > $cfg->getMaxFileSize())
                 $reason = __('File size is too large');
-            elseif (!$field->isValidFileType($file['name'], $file['type']))
+            elseif (!$this->isAllowedAttachmentType($file, $field, $allowed))
                 $reason = __('File type is not allowed');
             else
                 continue;
@@ -846,6 +847,21 @@ class EmailDataParser {
         }
         unset($file);
         return $attachments;
+    }
+
+    private function isAllowedAttachmentType($file, $field, $allowed) {
+        // The sender controls the MIME header. Prefer the configured filename
+        // extensions; for MIME-only policies, inspect the decoded content.
+        if ($allowed['__extensions'])
+            return $field->isValidFileType($file['name'], false);
+        if (!$allowed['__mimetypes'])
+            return true;
+        if (!function_exists('finfo_open')
+                || !($finfo = finfo_open(FILEINFO_MIME_TYPE)))
+            return false;
+        $type = finfo_buffer($finfo, (string) ($file['data'] ?? ''));
+        finfo_close($finfo);
+        return $type && in_array($type, $allowed['__mimetypes'], true);
     }
 
     private function attachOnParseError() {
