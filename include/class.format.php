@@ -289,6 +289,12 @@ class Format {
             $props = array();
             foreach ($styles as $i=>&$s) {
                 @list($prop, $val) = explode(':', $s);
+                // mPDF expands each box shadow into costly PDF shading data.
+                // Ticket HTML must not choose an unbounded shadow list.
+                if (strtolower(trim($prop)) === 'box-shadow') {
+                    unset($styles[$i]);
+                    continue;
+                }
                 // Strip all CSS url() usages in inline styles
                 if (preg_match('/\burl\s*\(/i', $val)) {
                     unset($styles[$i]);
