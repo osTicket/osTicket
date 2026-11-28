@@ -58,6 +58,8 @@ $info=Format::htmlchars(($errors && $_POST)?$_POST:$info, true);
                     <?php
                     if (($depts=$thisstaff->getDepartmentNames())) {
                         foreach($depts as $id => $name) {
+                            if (!Canned::staffCanManageDept($thisstaff, $id))
+                                continue;
                             $selected=($info['dept_id'] && $id==$info['dept_id'])?'selected="selected"':'';
                             echo sprintf('<option value="%d" %s>%s</option>',$id,$selected,$name);
                         }

@@ -312,10 +312,26 @@ extends VerySimpleModel {
         return true;
     }
 
-    function staffCanAccess($staff) {
-        if (!$staff instanceof Staff)
+    static function staffCanManageDept($staff, $deptId) {
+        if (!$staff instanceof Staff
+                || !(is_int($deptId) || is_string($deptId))
+                || !ctype_digit((string) $deptId)
+                || !$staff->hasPerm(self::PERM_MANAGE, false))
             return false;
-        return (!$this->dept || (($role = $staff->getRole($this->dept)) && $role->hasPerm(Canned::PERM_MANAGE)));
+
+        // A global response is manageable by any agent with canned-response
+        // management permission. Department responses require that permission
+        // in the destination department itself.
+        if (!$deptId)
+            return true;
+
+        $dept = Dept::lookup($deptId);
+        return $dept && ($role = $staff->getRole($dept))
+            && $role->hasPerm(self::PERM_MANAGE);
+    }
+
+    function staffCanAccess($staff) {
+        return self::staffCanManageDept($staff, $this->getDeptId());
     }
 }
 RolePermission::register( /* @trans */ 'Knowledgebase', Canned::getPermissions());
