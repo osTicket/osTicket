@@ -18,7 +18,8 @@ class DynamicFormsAjaxAPI extends AjaxController {
         if (!$_SERVER['HTTP_REFERER'])
             Http::response(403, 'Forbidden.');
 
-        if (!($topic = Topic::lookup($topic_id)))
+        if (!($topic = Topic::lookup($topic_id))
+                || ($client && !isset(Topic::getPublicHelpTopics()[$topic->getId()])))
             Http::response(404, 'No such help topic');
 
         if ($_GET || isset($_SESSION[':form-data'])) {

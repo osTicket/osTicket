@@ -4230,6 +4230,11 @@ implements RestrictedAccess, Threadable, Searchable {
                 __('Missing or invalid data'),
                 __('Correct any errors below and try again'));
 
+        // A client may submit a topic ID directly, without using the form.
+        if (!strcasecmp($origin, 'web') && !$errors
+                && !isset(Topic::getPublicHelpTopics()[(int) $vars['topicId']]))
+            $errors['topicId'] = __('Select a public Help Topic');
+
         // Make sure the due date is valid
         if ($vars['duedate']) {
             if (strtotime($vars['duedate']) === false)
