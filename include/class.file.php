@@ -174,12 +174,15 @@ class AttachmentFile extends VerySimpleModel
         Http::cacheable($this->getSignature(true), $this->lastModified(), $ttl);
     }
 
-    function display($scale=false, $ttl=86400) {
+    function display($scale=false, $ttl=86400, $private=false) {
         // Force download if not safe viewable image
         if (!$this->isInlineSafeImage())
-            return $this->download(false, 'attachment');
+            return $this->download(false, 'attachment', false, $private);
 
-        $this->makeCacheable($ttl);
+        if ($private)
+            header('Cache-Control: private, no-store');
+        else
+            $this->makeCacheable($ttl);
 
         $scale = filter_var($scale, FILTER_VALIDATE_INT, array(
             'options' => array('min_range' => 1, 'max_range' => 1024),
@@ -228,7 +231,7 @@ class AttachmentFile extends VerySimpleModel
         header('Content-Type: '.($this->getType()?$this->getType():'application/octet-stream'));
         header('Content-Length: '.$this->getSize());
         header("Content-Security-Policy: default-src 'self'");
-        $this->sendData();
+        $this->sendData(!$private);
         exit();
     }
 
@@ -249,6 +252,50 @@ class AttachmentFile extends VerySimpleModel
         return static::generateDownloadUrl($this->getId(),
                 strtolower($this->getKey()), $this->getSignature(),
                 $options);
+    }
+
+    /** Check current access for any thread or saved form parent. */
+    function canDownload($staff, $client, $attachment=null) {
+        // A selected private reference may carry its own filename. Do not
+        // reveal that metadata via a different, accessible reference.
+        if ($attachment && ($attachment->type == 'H'
+                || $attachment->type == 'E'))
+            return (bool) $attachment->canDownload($staff, $client);
+
+        $restricted = false;
+        $hasRefs = false;
+        // The URL signature does not bind its optional attachment ID. Check
+        // every private reference, so changing or omitting that ID cannot
+        // bypass a ticket or task access check.
+        foreach ($this->attachments as $ref) {
+            $hasRefs = true;
+            if ($ref->type != 'H' && $ref->type != 'E')
+                continue;
+            $restricted = true;
+            if ($ref->canDownload($staff, $client))
+                return true;
+        }
+        if ($restricted)
+            return false;
+
+        // A detached ticket upload must not become public simply because its
+        // last parent reference was removed. Before it is attached, the
+        // uploading session may still preview it in the form widget.
+        if (!$hasRefs && $this->ft == 'T')
+            return isset($_SESSION[':uploadedFiles'][$this->getId()]);
+
+        return true;
+    }
+
+    function requiresCurrentAccess() {
+        $hasRefs = false;
+        foreach ($this->attachments as $ref) {
+            $hasRefs = true;
+            if ($ref->type == 'H' || $ref->type == 'E')
+                return true;
+        }
+        // An upload with no parent is only viewable by its uploading session.
+        return $this->ft == 'T' && !$hasRefs;
     }
 
     // Generates full download URL for external sources.
@@ -315,7 +362,8 @@ class AttachmentFile extends VerySimpleModel
         return hash_hmac('sha1', implode("\n", $pieces), SECRET_SALT);
     }
 
-    function download($name=false, $disposition=false, $expires=false) {
+    function download($name=false, $disposition=false, $expires=false,
+            $private=false) {
         $thisstaff = StaffAuthenticationBackend::getUser();
         $inline = ($thisstaff ? ($thisstaff->getImageAttachmentView() === 'inline') : false);
         $disposition = ((($disposition && strcasecmp($disposition, 'inline') == 0)
@@ -324,11 +372,14 @@ class AttachmentFile extends VerySimpleModel
             ? 'inline' : 'attachment';
         $ttl = ($expires) ? $expires - Misc::gmtime() : false;
         $bk = $this->open();
-        if ($bk->sendRedirectUrl($disposition, $ttl))
+        if (!$private && $bk->sendRedirectUrl($disposition, $ttl))
             return;
-        $this->makeCacheable($ttl);
+        if (!$private)
+            $this->makeCacheable($ttl);
         $type = $this->getType() ?: 'application/octet-stream';
         Http::download($name ?: $this->getName(), $type, null, $disposition);
+        if ($private)
+            header('Cache-Control: private, no-store');
         header('Content-Length: '.$this->getSize());
         $this->sendData(false);
         exit();

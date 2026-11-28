@@ -81,6 +81,69 @@ class Attachment extends VerySimpleModel {
         return $this->object;
     }
 
+    /** Check the current owner of a private thread or form attachment. */
+    function canDownload($staff, $client) {
+        if ($this->type == 'H') {
+            if (!($entry = ThreadEntry::lookup($this->object_id))
+                    || !($thread = $entry->getThread()))
+                return false;
+
+            // Hidden entries are no longer visible in either thread view.
+            if ($entry->flags & ThreadEntry::FLAG_HIDDEN)
+                return false;
+            if (!$staff && $entry->getType() == 'N')
+                return false;
+
+            return self::canAccessOwner($thread->getObjectType(),
+                $thread->getObjectId(), $staff, $client, false);
+        }
+
+        if ($this->type != 'E')
+            return null;
+
+        // Form attachments use CRC32(field ID, entry ID) as object_id. Verify
+        // both that key and the saved answer's file ID before trusting its
+        // parent. CRC32 alone is not a unique ownership relationship.
+        $objectId = (int) $this->object_id;
+        $fileId = (int) $this->file_id;
+        $sql = 'SELECT answer.value, entry.object_type, entry.object_id'
+            .' FROM '.FORM_ANSWER_TABLE.' answer'
+            .' JOIN '.FORM_ENTRY_TABLE.' entry ON entry.id=answer.entry_id'
+            ." WHERE CRC32(CONCAT('E', answer.field_id, answer.entry_id))=$objectId";
+        if (!($result = db_query($sql)))
+            return false;
+
+        while ($row = db_fetch_array($result)) {
+            $files = JsonDataParser::decode($row['value']);
+            if (is_array($files) && array_key_exists($fileId, $files)
+                    && self::canAccessOwner($row['object_type'],
+                        $row['object_id'], $staff, $client, true))
+                return true;
+        }
+        return false;
+    }
+
+    private static function canAccessOwner($type, $id, $staff, $client,
+            $form) {
+        if ($type == ObjectModel::OBJECT_TYPE_TICKET
+                || (!$form && $type == ObjectModel::OBJECT_TYPE_CHILD_TICKET)) {
+            $ticket = Ticket::lookup($id);
+            return $ticket && (($staff && $ticket->checkStaffPerm($staff))
+                || ($client && $ticket->checkUserAccess($client)));
+        }
+        if ($type == ObjectModel::OBJECT_TYPE_TASK) {
+            $task = Task::lookup($id);
+            return $task && $staff && $task->checkStaffPerm($staff);
+        }
+        if ($type == ObjectModel::OBJECT_TYPE_USER)
+            return $staff || ($client && $client->getId() == $id);
+        if ($type == ObjectModel::OBJECT_TYPE_ORG)
+            return (bool) $staff;
+        // Other form owners (such as company and list entries) have staff
+        // interfaces but no client ticket/task access contract.
+        return $form && (bool) $staff;
+    }
+
     static function lookupByFileHash($hash, $objectId=0) {
         $file = static::objects()
             ->filter(array('file__key' => $hash));

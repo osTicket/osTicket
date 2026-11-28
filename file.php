@@ -27,10 +27,15 @@ if (!$_GET['key']
 }
 
 $attachment = null;
-$id = $_GET['id'] ?? null;
-if (is_numeric($id))
-    $attachment = Attachment::lookup(array('id' => $id, 'file_id' => $file->getId()));
-$type = $attachment ? $attachment->type : '';
+$type = '';
+if (isset($_GET['id'])) {
+    if (!ctype_digit((string) $_GET['id'])
+            || !($attachment = Attachment::lookup(array(
+                    'id' => $_GET['id'],
+                    'file_id' => $file->getId()))))
+        Http::response(404, __('Unknown or invalid file'));
+    $type = $attachment->type;
+}
 
 $publicAttachment = false;
 if ($type == 'P' && ($page = Page::lookup($attachment->object_id)))
@@ -67,14 +72,23 @@ if ($cfg->isAuthRequiredForFiles()
 // Validate session access hash - we want to make sure the link is FRESH!
 // and the user has access to the parent ticket!!
 if ($file->verifySignature($_GET['signature'], $_GET['expires'])) {
+    // The signature proves the URL is fresh; it does not prove that the
+    // holder can still see the ticket or task containing this file.
+    $staff = StaffAuthenticationBackend::getUser();
+    if (!$publicAttachment
+            && !$file->canDownload($staff, $thisclient, $attachment))
+        Http::response(403, __('Access Denied'));
+    $private = !$publicAttachment && $file->requiresCurrentAccess();
+
     try {
         if (($s = @$_GET['s']) && $file->isInlineSafeImage())
-            return $file->display($s);
+            return $file->display($s, 86400, $private);
 
         // Download the file..
         $filename = $attachment ? $attachment->name : $file->getName();
         $disposition = @$_GET['disposition'] ?: false;
-        $file->download($filename, $disposition, @$_GET['expires']);
+        $file->download($filename, $disposition, @$_GET['expires'],
+            $private);
     }
     catch (Exception $ex) {
         $ost->logError(__('File download error'), $ex->getMessage());
