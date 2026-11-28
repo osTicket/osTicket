@@ -215,7 +215,7 @@ class TicketApiController extends ApiController {
                 $this->onError(403, $error, _S('Ticket denied'), true);
                 throw new TicketDenied($error);
             }
-            return $this->exerr(403, $error, _S('Ticket denied'));
+            return $this->exerr(403, $error);
         }
 
         $seen = false;
