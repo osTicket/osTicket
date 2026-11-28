@@ -126,6 +126,14 @@ class DraftAjaxAPI extends AjaxController {
         if ($file[0]['name'] == 'blob')
             $file[0]['name'] = 'screenshot-'.Misc::randCode(4);
 
+        require_once(INCLUDE_DIR.'class.uploadlimit.php');
+        if (!AnonymousUploadLimiter::reserve($file[0]['size']))
+            return Http::response(429,
+                JsonDataEncoder::encode(array(
+                    'error' => 'Upload limit reached. Please try again later.',
+                )), 'application/json'
+            );
+
         $ids = $draft->attachments->upload($file);
 
         if (!$ids) {

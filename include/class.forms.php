@@ -3923,6 +3923,10 @@ class FileUploadField extends FormField {
         if (!$bypass && $file['size'] > $config['size'])
             Http::response(413, 'File is too large');
 
+        require_once(INCLUDE_DIR.'class.uploadlimit.php');
+        if (!AnonymousUploadLimiter::reserve($file['size']))
+            Http::response(429, 'Upload limit reached. Please try again later.');
+
         if (!($F = AttachmentFile::upload($file)))
             Http::response(500, 'Unable to store file: '. $file['error']);
 
@@ -3949,6 +3953,10 @@ class FileUploadField extends FormField {
 
         if ($file['size'] > $config['size'])
             throw new FileUploadError(__('File size is too large'));
+
+        require_once(INCLUDE_DIR.'class.uploadlimit.php');
+        if (!AnonymousUploadLimiter::reserve($file['size']))
+            throw new FileUploadError(__('Upload limit reached. Please try again later.'));
 
         return AttachmentFile::upload($file);
     }

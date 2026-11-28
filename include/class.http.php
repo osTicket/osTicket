@@ -29,6 +29,7 @@ class Http {
         case 416: return '416 Requested Range Not Satisfiable';
         case 418: return "418 I'm a teapot";
         case 422: return '422 Unprocessable Entity';
+        case 429: return '429 Too Many Requests';
         default:  return '500 Internal Server Error';
         endswitch;
     }
