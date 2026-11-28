@@ -494,14 +494,10 @@ print $response_form->getField('attachments')->render();
 <script type="text/javascript">
 $(function() {
     $('input#user-email').typeahead({
+        minLength: 3,
+        delay: 500,
         source: function (typeahead, query) {
-            $.ajax({
-                url: "ajax.php/users?q="+query,
-                dataType: 'json',
-                success: function (data) {
-                    typeahead.process(data);
-                }
-            });
+            requestAutocompleteLookup(typeahead, query, 'ajax.php/users');
         },
         onselect: function (obj) {
             $('#uid').val(obj.id);

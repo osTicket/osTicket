@@ -34,6 +34,62 @@ function checkbox_checker(formObj, min, max) {
     return checked;
 }
 
+function requestAutocompleteLookup(typeahead, query, url, minLength) {
+    var $el = typeahead.$element;
+    minLength = minLength || 3;
+    if (query.length < minLength) {
+        $el.removeData('lookupPending');
+        typeahead.process([]);
+        return;
+    }
+    if ($el.data('lookupRequest')) {
+        $el.data('lookupPending', query);
+        return;
+    }
+
+    var request = $.ajax({
+        url: url,
+        data: {q: query},
+        dataType: 'json',
+        success: function(data) {
+            if ($el.val() === query && $el.closest('body').length)
+                typeahead.process(data);
+        }
+    });
+    $el.data('lookupRequest', request);
+    request.always(function() {
+        if ($el.data('lookupRequest') !== request)
+            return;
+        $el.removeData('lookupRequest');
+        var pending = $el.data('lookupPending');
+        $el.removeData('lookupPending');
+        if (pending && pending !== query && pending === $el.val()
+                && $el.closest('body').length)
+            requestAutocompleteLookup(typeahead, pending, url, minLength);
+    });
+}
+
+function requestTicketLookup(typeahead, query) {
+    requestAutocompleteLookup(typeahead, query, typeahead.$element.data('url'));
+}
+
+function cancelTicketLookup(container) {
+    $('input.basic-search[data-url="ajax.php/tickets/lookup"]', container).each(function() {
+        var $input = $(this), typeahead = $input.data('typeahead');
+        if (typeahead && typeahead.deferred) {
+            clearTimeout(typeahead.deferred);
+            typeahead.deferred = null;
+        }
+        $input.removeData('lookupPending');
+        var request = $input.data('lookupRequest');
+        if (request) request.abort();
+    });
+}
+
+$(document).on('pjax:beforeReplace', '#pjax-container', function() {
+    cancelTicketLookup(this);
+});
+
 
 var scp_prep = function() {
 
@@ -267,47 +323,41 @@ var scp_prep = function() {
 
     });
 
-    /* Typeahead tickets lookup */
-    var last_req;
-    $('input.basic-search:not([id])').typeahead({
-        source: function (typeahead, query) {
-            if (last_req) last_req.abort();
-            var $el = this.$element;
-            var url = $el.data('url')+'?q='+encodeURIComponent(query);
-            last_req = $.ajax({
-                url: url,
-                dataType: 'json',
-                success: function (data) {
-                    typeahead.process(data);
+    /* Typeahead ticket and task lookup */
+    $('input.basic-search:not([id])').each(function() {
+        var $input = $(this);
+        var isTicket = $input.data('url') === 'ajax.php/tickets/lookup';
+        $input.typeahead({
+            minLength: isTicket ? 3 : 1,
+            delay: isTicket ? 500 : 200,
+            source: function (typeahead, query) {
+                var $el = this.$element;
+                if (isTicket) {
+                    requestTicketLookup(typeahead, query);
+                } else {
+                    requestAutocompleteLookup(typeahead, query, $el.data('url'), 1);
                 }
-            });
-        },
-        onselect: function (obj) {
-            var $el = this.$element;
-            var form = $el.closest('form');
-            form.find('input[name=search-type]').val('typeahead');
-            $el.val(obj.value);
-            if (obj.id) {
-                form.append($('<input type="hidden" name="number">').val(obj.id))
-            }
-            form.submit();
-        },
-        property: "matches"
+            },
+            onselect: function (obj) {
+                var $el = this.$element;
+                var form = $el.closest('form');
+                form.find('input[name=search-type]').val('typeahead');
+                $el.val(obj.value);
+                if (obj.id) {
+                    form.append($('<input type="hidden" name="number">').val(obj.id))
+                }
+                form.submit();
+            },
+            property: "matches"
+        });
     });
 
     /* Typeahead user lookup */
     $('.email.typeahead').typeahead({
+        minLength: 3,
+        delay: 500,
         source: function (typeahead, query) {
-            if(query.length > 2) {
-                if (last_req) last_req.abort();
-                last_req = $.ajax({
-                    url: "ajax.php/users?q="+query,
-                    dataType: 'json',
-                    success: function (data) {
-                        typeahead.process(data);
-                    }
-                });
-            }
+            requestAutocompleteLookup(typeahead, query, 'ajax.php/users');
         },
         onselect: function (obj) {
             var fObj=$('.email.typeahead').closest('form');
@@ -318,17 +368,10 @@ var scp_prep = function() {
     });
 
     $('.staff-username.typeahead').typeahead({
+        minLength: 3,
+        delay: 500,
         source: function (typeahead, query) {
-            if(query.length > 2) {
-                if (last_req) last_req.abort();
-                last_req = $.ajax({
-                    url: "ajax.php/users/staff?q="+query,
-                    dataType: 'json',
-                    success: function (data) {
-                        typeahead.process(data);
-                    }
-                });
-            }
+            requestAutocompleteLookup(typeahead, query, 'ajax.php/users/staff');
         },
         onselect: function (obj) {
             var fObj=$('.staff-username.typeahead').closest('form');
