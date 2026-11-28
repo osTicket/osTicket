@@ -556,7 +556,9 @@ class TicketsAjaxAPI extends AjaxController {
         };
 
         include_once(INCLUDE_DIR.'class.canned.php');
-        if (!$cid || !($canned=Canned::lookup($cid)) || !$canned->isEnabled())
+        if (!$cid || !($canned=Canned::lookup($cid)) || !$canned->isEnabled()
+                || !array_key_exists($canned->getId(),
+                    Canned::responsesByDeptId($ticket->getDeptId())))
             Http::response(404, 'No such premade reply');
 
         return $canned->getFormattedResponse($format, $varReplacer);

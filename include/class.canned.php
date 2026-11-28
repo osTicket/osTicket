@@ -236,7 +236,7 @@ extends VerySimpleModel {
             ->order_by('title')
             ->values_flat('canned_id', 'title');
 
-        if ($thisstaff) {
+        if ($thisstaff && !$thisstaff->hasPerm(Dept::PERM_DEPT)) {
             $staffDepts = array();
 
             $staffDepts = $thisstaff->getDepts();
