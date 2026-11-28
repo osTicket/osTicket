@@ -3934,6 +3934,8 @@ class FileUploadField extends FormField {
 
         // This file is allowed for attachment in this session
         $_SESSION[':uploadedFiles'][$id] = $F->getName();
+        if ($config['strictmimecheck'])
+            $_SESSION[':strictUploadedFiles'][$id] = true;
 
         return $id;
     }
@@ -5383,10 +5385,17 @@ class FileUploadWidget extends Widget {
     }
 
     function getValue() {
+        global $thisstaff;
+
         $ids = array();
+        $config = $this->field->getConfiguration();
         // Handle manual uploads (IE<10)
         if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_FILES[$this->name])) {
-            foreach (AttachmentFile::format($_FILES[$this->name]) as $file) {
+            $uploads = AttachmentFile::format($_FILES[$this->name]) ?: array();
+            if (!$thisstaff && $config['max']
+                    && count($uploads) + count($this->field->getAttachments()) > $config['max'])
+                Http::response(422, 'Too many attachments for this field');
+            foreach ($uploads as $file) {
                 try {
                     $F = $this->field->uploadFile($file);
                     $ids[$F->getId()] = $F->getName();
@@ -5427,14 +5436,36 @@ class FileUploadWidget extends Widget {
         if (isset($_SESSION[':cannedFiles']))
            $allowed += $_SESSION[':cannedFiles'];
 
+        $existing = array();
+        foreach ($this->field->getAttachments() as $attachment) {
+            if ($attachment && ($stored = $attachment->getFile()))
+                $existing[$stored->getId()] = true;
+        }
+
         // Parse the files and make sure it's allowed.
         foreach ($files as $id => $name) {
             if (!isset($allowed[$id]))
                 continue;
 
+            // Session approval proves who uploaded the file, not that the
+            // destination field accepts its stored size and type.
+            if (!$thisstaff && !isset($existing[$id])) {
+                $stored = AttachmentFile::lookup((int) $id);
+                if (!$stored || $stored->getSize() > $config['size']
+                        || !$this->field->isValidFileType(
+                            $stored->getName(), $stored->getType())
+                        || ($config['strictmimecheck']
+                            && empty($_SESSION[':strictUploadedFiles'][$id])))
+                    Http::response(422, 'Attachment does not meet field restrictions');
+            }
+
             // Keep the values as the IDs
             $ids[$id] = $name ?: $allowed[$id];
         }
+
+        if (!$thisstaff && $config['max'] && count($ids) > $config['max']
+                && array_diff_key($ids, $existing))
+            Http::response(422, 'Too many attachments for this field');
 
         return $ids;
     }
