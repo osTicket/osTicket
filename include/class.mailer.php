@@ -145,6 +145,33 @@ class Mailer {
         return \AttachmentFile::lookup($key);
     }
 
+    protected function embedInlineImages($body, Message $message, $domain) {
+        $processed = array();
+        return preg_replace_callback('/cid:([\w.-]{32})/',
+            function($match) use ($domain, $message, &$processed) {
+                $key = strtolower($match[1]);
+                if (array_key_exists($key, $processed))
+                    return $processed[$key] ?: $match[0];
+
+                // A repeated CID needs one MIME part, even if it appears
+                // many times in the HTML body.
+                $processed[$key] = false;
+                if (!($file = $this->getFile($match[1])))
+                    return $match[0];
+
+                try {
+                    $message->addInlineImage($match[1].$domain, $file);
+                    unset($this->attachments[$file->getUId()]);
+                    return $processed[$key] = $match[0].$domain;
+                } catch (\Exception $ex) {
+                    $this->logWarning(sprintf("%1\$s:%2\$s\n\n%3\$s\n",
+                        _S("Unable to retrieve email inline image"),
+                        $match[1].$domain, $ex->getMessage()));
+                    return $match[0];
+                }
+            }, $body);
+    }
+
     /**
      * getMessageId
      *
@@ -535,24 +562,7 @@ class Mailer {
             }
             // Format content-ids with the domain, and add the inline images
             // to the email attachment list
-            $self = $this;
-            $body = preg_replace_callback('/cid:([\w.-]{32})/',
-                function($match) use ($domain, $message, $self) {
-                    if (!($file=$self->getFile($match[1])))
-                        return $match[0];
-
-                    try {
-                        $message->addInlineImage($match[1].$domain, $file);
-                        // Don't re-attach the image below
-                        unset($self->attachments[$file->getUId()]);
-                        return $match[0].$domain;
-                    }  catch(\Exception $ex) {
-                         $self->logWarning(sprintf("%1\$s:%2\$s\n\n%3\$s\n",
-                                     _S("Unable to retrieve email inline image"),
-                                     $match[1].$domain,
-                                     $ex->getMessage()));
-                    }
-                }, $body);
+            $body = $this->embedInlineImages($body, $message, $domain);
             // Add an HTML body
             $message->setHtmlBody($body);
         }
