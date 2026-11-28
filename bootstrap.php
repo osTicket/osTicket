@@ -74,6 +74,7 @@ class Bootstrap {
         define('SYSLOG_TABLE',$prefix.'syslog');
         define('SESSION_TABLE',$prefix.'session');
         define('CONFIG_TABLE',$prefix.'config');
+        define('AUTH_THROTTLE_TABLE',$prefix.'auth_throttle');
 
         define('CANNED_TABLE',$prefix.'canned_response');
         define('PAGE_TABLE', $prefix.'content');

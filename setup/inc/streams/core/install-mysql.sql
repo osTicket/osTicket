@@ -106,6 +106,16 @@ CREATE TABLE `%TABLE_PREFIX%config` (
   UNIQUE KEY (`namespace`, `key`)
 ) DEFAULT CHARSET=utf8;
 
+DROP TABLE IF EXISTS `%TABLE_PREFIX%auth_throttle`;
+CREATE TABLE `%TABLE_PREFIX%auth_throttle` (
+  `namespace` varchar(32) NOT NULL,
+  `key` char(64) NOT NULL,
+  `strikes` int(10) unsigned NOT NULL DEFAULT '0',
+  `updated` datetime NOT NULL,
+  PRIMARY KEY (`namespace`, `key`),
+  KEY `updated` (`updated`)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii;
+
 INSERT INTO `%TABLE_PREFIX%config` (`namespace`, `key`, `value`) VALUES
   ('core', 'admin_email', ''),
   ('core', 'helpdesk_url', ''),
