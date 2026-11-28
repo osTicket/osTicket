@@ -5265,7 +5265,18 @@ class FileUploadWidget extends Widget {
         );
         $maxfilesize = ($config['size'] ?: 1048576) / 1048576;
         $files = array();
-        $new = $this->field->getClean(false);
+        // Form data can be populated from a help-topic GET request. Only
+        // render download links for files already attached to this field or
+        // explicitly made available in the current upload session.
+        $allowed = array();
+        foreach ($this->field->getAttachments() as $attachment)
+            $allowed[$attachment->file_id] = true;
+        foreach (array(':uploadedFiles', ':cannedFiles') as $key) {
+            if (isset($_SESSION[$key]) && is_array($_SESSION[$key]))
+                $allowed += array_fill_keys(array_keys($_SESSION[$key]), true);
+        }
+        $new = array_intersect_key((array) $this->field->getClean(false),
+                $allowed);
 
         foreach ($this->field->getAttachments() as $att) {
             unset($new[$att->file_id]);
@@ -5298,7 +5309,13 @@ class FileUploadWidget extends Widget {
         }
 
         //see if the attachment is saved in the session for this specific field
-        if ($sessionAttachment = $_SESSION[':form-data'][$this->field->get('name')]) {
+        $sessionAttachment = isset($_SESSION[':form-data'][$this->field->get('name')])
+            ? $_SESSION[':form-data'][$this->field->get('name')] : array();
+        if (is_array($sessionAttachment))
+            $sessionAttachment = array_intersect_key($sessionAttachment, $allowed);
+        else
+            $sessionAttachment = array();
+        if ($sessionAttachment) {
             $F = AttachmentFile::objects()
                 ->filter(array('id__in' => array_keys($sessionAttachment)))
                 ->all();
