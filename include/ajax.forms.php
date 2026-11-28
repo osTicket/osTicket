@@ -445,8 +445,6 @@ class DynamicFormsAjaxAPI extends AjaxController {
     }
 
     function attach($object=null) {
-        global $thisstaff;
-
         $filter = array('type__contains'=>'thread');
         // Determine if for Ticket/Task/Custom
         if ($object && is_string($object)) {
@@ -463,7 +461,7 @@ class DynamicFormsAjaxAPI extends AjaxController {
         $field->_config = $config;
         header('Content-Type: application/json; charset=UTF-8');
         return JsonDataEncoder::encode(
-            array('id'=>$field->ajaxUpload($thisstaff ? true : false))
+            array('id'=>$field->ajaxUpload())
         );
     }
 

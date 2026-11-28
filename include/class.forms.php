@@ -3901,7 +3901,7 @@ class FileUploadField extends FormField {
     /**
      * Called from the ajax handler for async uploads via web clients.
      */
-    function ajaxUpload($bypass=false) {
+    function ajaxUpload() {
         $config = $this->getConfiguration();
 
         $files = AttachmentFile::format($_FILES['upload'],
@@ -3916,11 +3916,11 @@ class FileUploadField extends FormField {
         if (!self::isValidFile($file, $config['strictmimecheck']))
             Http::response(413, 'Invalid File');
 
-        if (!$bypass && !$this->isValidFileType($file['name'], $file['type']))
+        if (!$this->isValidFileType($file['name'], $file['type']))
             Http::response(415, 'File type is not allowed');
 
         $config = $this->getConfiguration();
-        if (!$bypass && $file['size'] > $config['size'])
+        if ($file['size'] > $config['size'])
             Http::response(413, 'File is too large');
 
         require_once(INCLUDE_DIR.'class.uploadlimit.php');
