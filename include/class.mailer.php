@@ -188,6 +188,8 @@ class Mailer {
      *      be recovered if the email replied to directly by the end user.
      * $options - (array) - options passed to ::send(). If it includes a
      *      'thread' element, the threadId will be recorded in the TAG
+     * $version - (string) C for new outbound mail; other explicit values
+     *      retain the legacy B output behavior
      *
      * Returns:
      * (string) - email message id, without leading and trailing <> chars.
@@ -202,12 +204,13 @@ class Mailer {
      * C: TAG: Base64(Pack(userid, entryId, threadId, type, Signature)),
      *    '=' chars discarded
      * where Signature is:
-     *   Signed Tag value, last 5 chars from
-     *        HMAC(sha1, Tag + rand + sysid, SECRET_SALT),
+     *   B: last 5 bytes of HMAC-SHA1(Tag + rand + sysid, SECRET_SALT)
+     *   C: first 16 bytes of HMAC-SHA256('C' + Tag + rand + sysid,
+     *      SECRET_SALT)
      *   where Tag is:
      *     pack(userId, entryId, threadId, type)
      */
-    function getMessageId($recipient, $options=array(), $version='B') {
+    function getMessageId($recipient, $options=array(), $version='C') {
         $tag = '';
         $rand = \Misc::randCode(5,
             // RFC822 specifies the LHS of the addr-spec can have any char
@@ -249,11 +252,22 @@ class Mailer {
             $thread ? $thread->getId() : 0,
             $utype ?: '?'
         );
-        // Sign the tag with the system secret salt
-        $tag .= substr(hash_hmac('sha1', $tag.$rand.$sysid, SECRET_SALT, true), -5);
-        $tag = str_replace('=','',base64_encode($tag));
-        return sprintf('B%s-%s-%s-%s',
-            $sysid, $rand, $tag, $sig);
+        if ($version !== 'C') {
+            // Before this change the version parameter always generated B.
+            // Preserve that behavior for explicit legacy callers.
+            $tag .= substr(hash_hmac('sha1', $tag.$rand.$sysid,
+                SECRET_SALT, true), -5);
+            $tag = str_replace('=', '', base64_encode($tag));
+            return sprintf('B%s-%s-%s-%s', $sysid, $rand, $tag, $sig);
+        }
+        // Version C authenticates the packed fields with a 128-bit tag.
+        // Omit the sender's local-part to keep the Message-ID LHS short.
+        $tag .= substr(hash_hmac('sha256', 'C'.$tag.$rand.$sysid,
+            SECRET_SALT, true), 0, 16);
+        // Keep '-' out of the tag; it separates Message-ID components.
+        $tag = rtrim(base64_encode($tag), '=');
+        list(, $domain) = explode('@', $sig, 2);
+        return sprintf('C%s-%s-%s@%s', $sysid, $rand, $tag, $domain);
     }
 
     /**
@@ -307,7 +321,9 @@ class Mailer {
             // was blank
             $format = 'Vuid/VentryId/auserClass';
             $chksig = substr(hash_hmac('sha1', $tag.$id, SECRET_SALT), -10);
-            if ($tag && $sig == $chksig && ($tag = base64_decode($tag))) {
+            if ($tag && is_string($sig) && strlen($sig) === 10
+                && hash_equals($chksig, $sig)
+                && ($tag = base64_decode($tag, true))) {
                 // Find user and ticket id
                 return unpack($format, $tag);
             }
@@ -315,18 +331,33 @@ class Mailer {
         },
         'B' => function($id, $tag) use ($self) {
             $format = 'Vuid/VentryId/VthreadId/auserClass/a*sig';
-            if ($tag && ($tag = base64_decode($tag))) {
+            if ($tag && ($tag = base64_decode($tag, true))
+                && strlen($tag) === 18) {
                 if (!($info = @unpack($format, $tag)) || !isset($info['sig']))
                     return false;
                 $sysid = $self::getSystemMessageIdCode();
                 $shorttag = substr($tag, 0, 13);
                 $chksig = substr(hash_hmac('sha1', $shorttag.$id.$sysid,
                     SECRET_SALT, true), -5);
-                if ($chksig == $info['sig']) {
+                if (hash_equals($chksig, $info['sig'])) {
                     return $info;
                 }
             }
             return false;
+        },
+        'C' => function($id, $tag) use ($self) {
+            if (!$tag || !($tag = base64_decode($tag, true))
+                || strlen($tag) !== 29)
+                return false;
+            $info = @unpack('Vuid/VentryId/VthreadId/auserClass/a16sig',
+                $tag);
+            if (!$info || !isset($info['sig']))
+                return false;
+            $sysid = $self::getSystemMessageIdCode();
+            $shorttag = substr($tag, 0, 13);
+            $chksig = substr(hash_hmac('sha256', 'C'.$shorttag.$id.$sysid,
+                SECRET_SALT, true), 0, 16);
+            return hash_equals($chksig, $info['sig']) ? $info : false;
         },
         );
 
