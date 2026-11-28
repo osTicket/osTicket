@@ -23,13 +23,19 @@ class mPDFWithLocalImages extends Mpdf {
     // Inline PDF attributes must not instantiate PHP objects.
     function _getObjAttr($t) {
         $c = explode("\xbb\xa4\xac", $t, 2);
+        if (!isset($c[1]))
+            return array('type' => '');
         $c = explode(',', $c[1], 2);
 
+        $sp = array();
         foreach ($c as $v) {
             $v = explode('=', $v, 2);
-            $sp[$v[0]] = trim($v[1], "\xbb\xa4\xac");
+            if (isset($v[1]))
+                $sp[$v[0]] = trim($v[1], "\xbb\xa4\xac");
         }
 
+        if (!isset($sp['objattr']))
+            return array('type' => '');
         $attr = unserialize($sp['objattr'], array('allowed_classes' => false));
         if (!is_array($attr) || !isset($attr['type'])
                 || !is_string($attr['type']))

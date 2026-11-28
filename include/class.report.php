@@ -85,7 +85,7 @@ class OverviewReport {
     function getPlotData() {
         list($start, $stop) = $this->getDateRange();
         $states = array("created", "closed", "reopened", "assigned", "overdue", "transferred");
-        $event_ids = Event::getIds();
+        $event_ids = ThreadEventType::getIds();
 
         # Fetch all types of events over the timeframe
         $res = db_query('SELECT DISTINCT(E.name) FROM '.THREAD_EVENT_TABLE
@@ -149,7 +149,7 @@ class OverviewReport {
     function getTabularData($group='dept') {
         global $thisstaff;
 
-        $event_ids = Event::getIds();
+        $event_ids = ThreadEventType::getIds();
         $event = function ($name) use ($event_ids) {
             return $event_ids[$name];
         };

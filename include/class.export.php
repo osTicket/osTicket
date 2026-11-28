@@ -75,7 +75,7 @@ class Export {
                     ->aggregate(array('count' => SqlAggregate::COUNT('entries__attachments__id'))),
                 'reopen_count' => TicketThread::objects()
                     ->filter(array('ticket__ticket_id' => new SqlField('ticket_id', 1)))
-                    ->filter(array('events__annulled' => 0, 'events__event_id' => Event::getIdByName('reopened')))
+                    ->filter(array('events__annulled' => 0, 'events__event_id' => ThreadEventType::getIdByName('reopened')))
                     ->aggregate(array('count' => SqlAggregate::COUNT('events__id'))),
                 'thread_count' => TicketThread::objects()
                     ->filter(array('ticket__ticket_id' => new SqlField('ticket_id', 1)))
@@ -335,7 +335,7 @@ static function departmentMembers($dept, $agents, $filename='', $how='csv') {
           case 'audit':
               $sql = AuditEntry::objects()->filter(array('object_type'=>$data['type']));
               if ($data['state'] && $data['state'] != 'All') {
-                  $eventId = Event::getIdByName(strtolower($data['state']));
+                  $eventId = ThreadEventType::getIdByName(strtolower($data['state']));
                   $sql = $sql->filter(array('event_id'=>$eventId));
               }
               if ($data['startDate'] && $data['endDate'])
@@ -356,7 +356,7 @@ static function departmentMembers($dept, $agents, $filename='', $how='csv') {
               break;
       }
       if (!$show_viewed)
-          $sql = $sql->filter(Q::not(array('event_id'=>Event::getIdByName('viewed'))))->order_by('-timestamp');
+          $sql = $sql->filter(Q::not(array('event_id'=>ThreadEventType::getIdByName('viewed'))))->order_by('-timestamp');
 
       $exporter->write($headings);
       $row = array();

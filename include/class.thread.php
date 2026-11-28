@@ -1828,6 +1828,7 @@ implements TemplateVariable {
             $allowedKeys = array_fill_keys(array_map('strtolower',
                 array_keys($attached_files)), true);
             foreach ($attached_files as $file) {
+                $match = array();
                 if (isset($file['cid'])
                         && preg_match('/^([\\w.-]{32})(?:@|$)/',
                             $file['cid'], $match))
@@ -2090,7 +2091,7 @@ class ThreadEvent extends VerySimpleModel {
             ),
             'event' => array(
                 'constraint' => array(
-                    'event_id' => 'Event.id',
+                    'event_id' => 'ThreadEventType.id',
                 ),
                 'null' => true,
             ),
@@ -2310,14 +2311,14 @@ class ThreadEvent extends VerySimpleModel {
                     $subclasses[$class::$state] = $class;
             }
         }
-        $this->state = Event::getNameById($this->event_id);
+        $this->state = ThreadEventType::getNameById($this->event_id);
         if (!($class = $subclasses[$this->state]))
             return $this;
         return new $class($this->ht);
     }
 }
 
-class Event extends VerySimpleModel {
+class ThreadEventType extends VerySimpleModel {
     static $meta = array(
         'table' => EVENT_TABLE,
         'pk' => array('id'),
@@ -2393,7 +2394,7 @@ class Event extends VerySimpleModel {
 
 class ThreadEvents extends InstrumentedList {
     function annul($event) {
-        $event_id = Event::getIdByName($event);
+        $event_id = ThreadEventType::getIdByName($event);
         $this->queryset
             ->filter(array('event_id' => $event_id))
             ->update(array('annulled' => 1));
@@ -2450,7 +2451,7 @@ class ThreadEvents extends InstrumentedList {
             }
         }
         $event->username = $username;
-        $event->event_id = Event::getIdByName($state);
+        $event->event_id = ThreadEventType::getIdByName($state);
 
         if ($data) {
             if (is_array($data))
