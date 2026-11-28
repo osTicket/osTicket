@@ -2922,18 +2922,56 @@ class TextThreadEntryBody extends ThreadEntryBody {
 class HtmlThreadEntryBody extends ThreadEntryBody {
     function __construct($body, $options=array()) {
         if (!isset($options['strip-embedded']) || $options['strip-embedded'])
-            $body = $this->extractEmbeddedHtmlImages($body);
+            $body = $this->extractEmbeddedHtmlImages($body,
+                $options['attachment-config'] ?? false);
         parent::__construct($body, 'html', $options);
     }
 
-    function extractEmbeddedHtmlImages($body) {
+    function extractEmbeddedHtmlImages($body, $config=false) {
+        global $cfg;
+
+        if (stripos((string) $body, 'data:') === false)
+            return $body;
+
+        if (!$config)
+            $config = array(
+                'attachments' => $cfg->allowAttachments(),
+                'size' => $cfg->getMaxFileSize(),
+                'extensions' => $cfg->getAllowedFileTypes(),
+            );
+        $field = new FileUploadField(array('configuration' => $config));
+        $limit = (int) $field->getConfiguration()['size'];
+        $extensions = array(
+            'image/gif' => 'gif',
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/webp' => 'webp',
+        );
         $self = $this;
-        return preg_replace_callback('/src="(data:[^"]+)"/',
-        function ($m) use ($self) {
-            $info = Format::parseRfc2397($m[1], false, false);
+        return preg_replace_callback(
+            "~(?<![\\w-])src\\s*=\\s*(?:([\"'])(data:[^\"']+)\\1|(data:[^\\s>]+))~i",
+        function ($m) use ($self, $config, $field, $limit, $extensions) {
+            $uri = 'data:'.substr(!empty($m[2]) ? $m[2] : $m[3], 5);
+            if (empty($config['attachments']) || $limit <= 0
+                    || strlen($uri) > $limit * 2 + 1024
+                    || strpos($uri, ',') === false)
+                return '';
+
+            $info = Format::parseRfc2397($uri, false, false);
+            $type = strtolower($info['type']);
+            if (!isset($extensions[$type]) || !is_string($info['data'])
+                    || strlen($info['data']) > $limit)
+                return '';
+
+            $image = @getimagesizefromstring($info['data']);
+            if (!$image || $image['mime'] !== $type)
+                return '';
+
+            $info['name'] = 'image'.Misc::randCode(4).'.'.$extensions[$type];
+            if (!$field->isValidFileType($info['name'], $type))
+                return '';
+
             $info['cid'] = 'img'.Misc::randCode(12);
-            list(,$type) = explode('/', $info['type'], 2);
-            $info['name'] = 'image'.Misc::randCode(4).'.'.$type;
             $self->embedded_images[] = $info;
             return 'src="cid:'.$info['cid'].'"';
         }, $body);

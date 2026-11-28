@@ -3161,6 +3161,15 @@ implements RestrictedAccess, Threadable, Searchable {
 
         if ($origin)
             $vars['origin'] = $origin;
+        if (!strcasecmp($origin, 'web') && $cfg->isRichTextEnabled()
+                && is_string($vars['message'])
+                && stripos($vars['message'], 'data:') !== false) {
+            $form = TicketForm::objects()->one()->getForm();
+            $field = $form->getField('message');
+            $vars['message'] = new HtmlThreadEntryBody($vars['message'], array(
+                'attachment-config' => $field->getConfiguration(),
+            ));
+        }
         if (isset($vars['ip']))
             $vars['ip_address'] = $vars['ip'];
         elseif (!$vars['ip_address'] && $_SERVER['REMOTE_ADDR'])
