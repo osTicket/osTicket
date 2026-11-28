@@ -398,16 +398,36 @@ class DraftAjaxAPI extends AjaxController {
 
         $search = Q::any([
             Q::all([
-                'attachments__type__in' => array('F', 'T', 'P'),
-                'attachments__inline' => 1,
-            ]),
-            Q::all([
                 'attachments__type' => 'C',
                 'attachments__object_id__in' => $canned->values_flat('canned_id'),
                 'attachments__inline' => 1,
             ]),
             'ft' => 'L',
         ]);
+
+        if ($thisstaff->isAdmin()) {
+            $search->add(Q::all([
+                'attachments__type__in' => array('F', 'T', 'P'),
+                'attachments__inline' => 1,
+            ]));
+        } else {
+            $search->add(Q::all([
+                'attachments__type' => 'F',
+                'attachments__object_id__in' => FAQ::allPublic()->values_flat('faq_id'),
+                'attachments__inline' => 1,
+            ]));
+            $publicPages = Page::objects()->filter([
+                'isactive' => true,
+                'type__in' => [
+                    'landing', 'offline', 'thank-you', 'other',
+                ],
+            ]);
+            $search->add(Q::all([
+                'attachments__type' => 'P',
+                'attachments__object_id__in' => $publicPages->values_flat('id'),
+                'attachments__inline' => 1,
+            ]));
+        }
 
         if (isset($_GET['threadId']) && is_numeric($_GET['threadId'])
             && ($thread = Thread::lookup($_GET['threadId']))
