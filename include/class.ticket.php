@@ -2644,6 +2644,7 @@ implements RestrictedAccess, Threadable, Searchable {
         if (is_bool($tickets))
             return true;
 
+        $parent = null;
         $children = array();
         foreach ($tickets as $ticket) {
             if ($ticket->isParent())
@@ -2702,7 +2703,8 @@ implements RestrictedAccess, Threadable, Searchable {
             }
             return $parent;
         }
-        return false;
+        // Visual links were already saved by manageMerge().
+        return $parent ?: false;
     }
 
     function getRelatedTickets() {
