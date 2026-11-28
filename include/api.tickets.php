@@ -202,6 +202,22 @@ class TicketApiController extends ApiController {
         }
 
         $data = array_merge($defaults, $data);
+        // A matched reply returns before ticket-creation filters run. Apply
+        // the sender banlist here so it covers both replies and new tickets.
+        if (!empty($data['email']) && Banlist::isBanned($data['email'])) {
+            $error = sprintf(_S('Email from banned address denied: %s'),
+                $data['email']);
+            if (!empty($data['mid'])) {
+                $entry = new ThreadEntry();
+                $entry->logEmailHeaders(0, $data['mid']);
+            }
+            if ($this->isCli()) {
+                $this->onError(403, $error, _S('Ticket denied'), true);
+                throw new TicketDenied($error);
+            }
+            return $this->exerr(403, $error, _S('Ticket denied'));
+        }
+
         $seen = false;
         if (($entry = ThreadEntry::lookupByEmailHeaders($data, $seen))
             && ($message = $entry->postEmail($data))
