@@ -12,7 +12,10 @@ $info=($_POST && $errors)?Format::htmlchars($_POST):array('prefix'=>'ost_','dbho
                 <span class="subhead"><?php echo __('The URL of your helpdesk, its name, and the default system email address');?></span>
                 <div class="row">
                     <label><?php echo __('Helpdesk URL');?>:</label>
-                    <span class="ltr"><strong><?php echo URL; ?></strong></span>
+                    <input type="url" name="helpdesk_url" size="45" required
+                        value="<?php echo $info['helpdesk_url'] ?? ''; ?>"
+                        placeholder="https://support.example.com/">
+                    <font class="error"><?php echo $errors['helpdesk_url']; ?></font>
                 </div>
                 <div class="row">
                     <label><?php echo __('Helpdesk Name');?>:</label>

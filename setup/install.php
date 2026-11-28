@@ -63,7 +63,7 @@ if($_POST && $_POST['s']) {
             if($installer->install($_POST)) {
                 $_SESSION['info']=array('name'  =>ucfirst($_POST['fname'].' '.$_POST['lname']),
                                         'email' =>$_POST['admin_email'],
-                                        'URL'=>URL);
+                                        'URL'=>$installer->getHelpdeskUrl());
                 //TODO: Go to subscribe step.
                 $_SESSION['ost_installer']['s']='done';
             } elseif(!($errors=$installer->getErrors()) || !$errors['err']) {
