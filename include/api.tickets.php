@@ -152,9 +152,9 @@ class TicketApiController extends ApiController {
         $data['source'] ??= $source;
 
         // An API key can create a ticket, but cannot authorize posting a
-        // staff canned reply to it.
+        // staff canned reply or reuse an existing server-side file ID.
         if (!strcasecmp($source, 'API'))
-            unset($data['cannedResponseId']);
+            unset($data['cannedResponseId'], $data['files']);
 
         // Create the ticket with the data (attempt to anyway)
         $errors = array();
