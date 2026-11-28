@@ -151,6 +151,11 @@ class TicketApiController extends ApiController {
         // Assign default value to source if not defined, or defined as NULL
         $data['source'] ??= $source;
 
+        // An API key can create a ticket, but cannot authorize posting a
+        // staff canned reply to it.
+        if (!strcasecmp($source, 'API'))
+            unset($data['cannedResponseId']);
+
         // Create the ticket with the data (attempt to anyway)
         $errors = array();
         if (($ticket = Ticket::create($data, $errors, $data['source'],
