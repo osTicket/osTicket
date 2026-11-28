@@ -487,6 +487,10 @@ class UsersAjaxAPI extends AjaxController {
     }
 
     function createNote($id) {
+        global $thisstaff;
+
+        if (!$thisstaff || !$thisstaff->hasPerm(User::PERM_EDIT))
+            Http::response(403, 'Permission Denied');
         if (!($user = User::lookup($id)))
             Http::response(404, 'Unknown user');
 

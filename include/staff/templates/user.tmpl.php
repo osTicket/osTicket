@@ -102,10 +102,14 @@ if ($info['error']) {
 <?php } # endif ($org) ?>
 
 <div class="hidden tab_content" id="notes-tab">
-<?php $show_options = true;
-foreach ($notes as $note)
+<?php foreach ($notes as $note) {
+    $note_edit_perm = $note->ext_id[0] === 'O'
+        ? Organization::PERM_EDIT : User::PERM_EDIT;
+    $show_options = $thisstaff->hasPerm($note_edit_perm)
+        && ($thisstaff->isAdmin() || $note->staff_id == $thisstaff->getId());
     include STAFFINC_DIR . 'templates/note.tmpl.php';
-?>
+} ?>
+<?php if ($thisstaff->hasPerm(User::PERM_EDIT)) { ?>
 <div id="new-note-box">
 <div class="quicknote no-options" id="new-note"
     data-url="users/<?php echo $user->getId(); ?>/note">
@@ -115,6 +119,7 @@ foreach ($notes as $note)
 </div>
 </div>
 </div>
+<?php } ?>
 </div>
 </div>
 

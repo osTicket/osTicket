@@ -275,6 +275,10 @@ class OrgsAjaxAPI extends AjaxController {
     }
 
     function createNote($id) {
+        global $thisstaff;
+
+        if (!$thisstaff || !$thisstaff->hasPerm(Organization::PERM_EDIT))
+            Http::response(403, 'Permission Denied');
         if (!($org = Organization::lookup($id)))
             Http::response(404, 'Unknown organization');
 

@@ -162,6 +162,7 @@ if ($thisstaff->hasPerm(User::PERM_EDIT)) { ?>
     <?php
     $notes = QuickNote::forUser($user);
     $create_note_url = 'users/'.$user->getId().'/note';
+    $create_note_perm = User::PERM_EDIT;
     include STAFFINC_DIR . 'templates/notes.tmpl.php';
     ?>
     </div>
