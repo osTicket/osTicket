@@ -362,7 +362,9 @@ class Format {
             'balance' => $options['balance'],
             'comment' => 1, //Remove html comments (OUTLOOK LOVE THEM)
             'tidy' => -1,
-            'elements' => '*-form-input-button',
+            // Deny stylesheet containers after parsing too: malformed closing tags
+            // can survive the pre-pass and be repaired into active style elements.
+            'elements' => '*-form-input-button-head-style-script',
             'deny_attribute' => 'id, formaction, action, srcset, data*, on*',
             'schemes' => 'href: aim, feed, file, ftp, gopher, http, https, irc, mailto, news, nntp, sftp, ssh, telnet; *:file, http, https; src: cid, http, https, data',
             'hook_tag' => function($e, $a=0) { return Format::__html_cleanup($e, $a); },

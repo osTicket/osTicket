@@ -3035,13 +3035,16 @@ class HtmlThreadEntryBody extends ThreadEntryBody {
         if ($this->isEmpty())
             return '(empty)';
 
+        // Older entries may have been stored before the sanitizer rejected
+        // malformed style tags. Recheck them before rendering or exporting.
+        $body = Format::sanitize($this->body);
         switch ($output) {
         case 'email':
-            return $this->body;
+            return $body;
         case 'pdf':
-            return Format::clickableurls(Format::stripExternalImages($this->body, true));
+            return Format::clickableurls(Format::stripExternalImages($body, true));
         default:
-            return Format::display($this->body, true, !$this->options['balanced']);
+            return Format::display($body, true, !$this->options['balanced']);
         }
     }
 }
