@@ -741,6 +741,8 @@ class AttachmentFile extends VerySimpleModel
      */
     static function isInlineSafeImageType($type) {
         $type = strtolower(trim((string) $type));
+        // MIME parameters do not make an active SVG a passive image.
+        $type = trim(explode(';', $type, 2)[0]);
 
         return strpos($type, 'image/') === 0
             && $type !== 'image/svg+xml'
