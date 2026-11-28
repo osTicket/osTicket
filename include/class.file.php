@@ -181,16 +181,36 @@ class AttachmentFile extends VerySimpleModel
 
         $this->makeCacheable($ttl);
 
+        $scale = filter_var($scale, FILTER_VALIDATE_INT, array(
+            'options' => array('min_range' => 1, 'max_range' => 1024),
+        ));
+        $maxSourceBytes = 8 * 1024 * 1024;
         if ($scale && extension_loaded('gd')
-                && ($image = imagecreatefromstring($this->getData()))) {
-            $width = imagesx($image);
-            if ($scale <= $width) {
+                && $this->getSize() <= $maxSourceBytes) {
+            $data = '';
+            $backend = $this->open();
+            while (($chunk = $backend->read(131072)) !== false && $chunk !== '') {
+                if (strlen($data) + strlen($chunk) > $maxSourceBytes) {
+                    $data = null;
+                    break;
+                }
+                $data .= $chunk;
+            }
+            $size = $data !== null ? @getimagesizefromstring($data) : false;
+            // GD expands compressed images into full bitmaps. Bound both the
+            // source and output before allocating either bitmap.
+            if ($size && $size[0] > 0 && $size[1] > 0
+                    && $size[0] <= 8192 && $size[1] <= 8192
+                    && $size[0] * $size[1] <= 4000000
+                    && $scale <= $size[0]
+                    && ($image = @imagecreatefromstring($data))) {
+                $width = imagesx($image);
                 $height = imagesy($image);
                 if ($width > $height) {
-                    $heightp = $height * (int)$scale / $width;
+                    $heightp = max(1, (int) round($height * $scale / $width));
                     $widthp = $scale;
                 } else {
-                    $widthp = $width * (int)$scale / $height;
+                    $widthp = max(1, (int) round($width * $scale / $height));
                     $heightp = $scale;
                 }
                 $thumb = imagecreatetruecolor($widthp, $heightp);
@@ -200,6 +220,8 @@ class AttachmentFile extends VerySimpleModel
                     $heightp, $width, $height);
                 header('Content-Type: image/png');
                 imagepng($thumb);
+                imagedestroy($thumb);
+                imagedestroy($image);
                 return;
             }
         }
