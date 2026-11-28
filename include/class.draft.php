@@ -51,6 +51,39 @@ class Draft extends VerySimpleModel {
         return self::GUEST_OWNER_ID;
     }
 
+    /** Files which a client can reuse in a draft or web ticket message. */
+    static function getClientAllowedFileIds($ticketId=0, $draft=null) {
+        global $thisclient;
+
+        $ids = array();
+        $ticketId = (int) $ticketId;
+        if ($draft instanceof Draft
+                && $draft->getStaffId() == self::getCurrentUserId()
+                && in_array($draft->getNamespace(), array(
+                    'ticket.client.' . $ticketId,
+                    'ticket.client.' . substr(session_id(), -12)), true)) {
+            foreach ($draft->attachments as $a)
+                $ids[$a->getFileId()] = true;
+        }
+
+        if ($ticketId && $thisclient
+                && ($ticket = Ticket::lookup($ticketId))
+                && $ticket->checkUserAccess($thisclient)) {
+            $res = db_query('SELECT DISTINCT a.file_id FROM '
+                . ATTACHMENT_TABLE . ' a INNER JOIN '
+                . THREAD_ENTRY_TABLE . ' e ON e.id=a.object_id'
+                . ' WHERE a.type=' . db_input('H')
+                . ' AND (e.type IN (' . db_input('M') . ','
+                    . db_input('R') . ') OR e.user_id='
+                    . (int) $thisclient->getId() . ')'
+                . ' AND e.thread_id=' . (int) $ticket->getThreadId());
+            while ($res && ($row = db_fetch_array($res)))
+                $ids[$row['file_id']] = true;
+        }
+
+        return $ids;
+    }
+
     static function getDraftAndDataAttrs($namespace, $id=0, $original='') {
         $draft_body = null;
         $attrs = array(sprintf('data-draft-namespace="%s"', Format::htmlchars($namespace)));
@@ -66,14 +99,21 @@ class Draft extends VerySimpleModel {
             $attrs[] = sprintf('data-draft-id="%s"', $draft->getId());
             $draft_body = $draft->getBody();
         }
+        $allowedFileIds = null;
+        if ($namespace == 'ticket.client') {
+            $ticketId = $id == substr(session_id(), -12) ? 0 : (int) $id;
+            $allowedFileIds = static::getClientAllowedFileIds($ticketId,
+                $draft ?: null);
+        }
         $attrs[] = sprintf('data-draft-original="%s"',
-            Format::viewableImages($original, [], true));
+            Format::viewableImages($original, [], true, $allowedFileIds));
 
-        return array(Format::viewableImages($draft_body, [], true),
+        return array(Format::viewableImages($draft_body, [], true,
+            $allowedFileIds),
             implode(' ', $attrs));
     }
 
-    static function getAttachmentIds($body=false) {
+    static function getAttachmentIds($body=false, $allowedFileIds=null) {
         $attachments = array();
         $body = Format::localizeInlineImages($body);
         $matches = array();
@@ -81,6 +121,9 @@ class Draft extends VerySimpleModel {
             $files = AttachmentFile::objects()
                 ->filter(array('key__in' => $matches[1]));
             foreach ($files as $F) {
+                if ($allowedFileIds !== null
+                        && !isset($allowedFileIds[$F->getId()]))
+                    continue;
                 $attachments[] = array(
                     'id' => $F->getId(),
                     'name' => $F->getName(),

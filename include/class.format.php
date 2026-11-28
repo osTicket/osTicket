@@ -610,13 +610,18 @@ class Format {
     }
 
 
-    static function viewableImages($html, $options=array(), $format=false) {
+    static function viewableImages($html, $options=array(), $format=false,
+            $allowedFileIds=null) {
         $cids = $images = array();
         $options +=array(
                 'disposition' => 'inline');
         $html = preg_replace_callback('/("|&quot;)cid:([\w._-]{32})("|&quot;)/',
-        function($match) use ($options, $images) {
+        function($match) use ($options, $images, $allowedFileIds) {
             if (!($file = AttachmentFile::lookup($match[2])))
+                return $match[0];
+
+            if ($allowedFileIds !== null
+                    && !isset($allowedFileIds[$file->getId()]))
                 return $match[0];
 
             if (!$file->isInlineSafeImage())

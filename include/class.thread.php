@@ -1739,6 +1739,25 @@ implements TemplateVariable {
             }
         }
 
+        $clientFileIds = null;
+        if (isset($vars['origin']) && !strcasecmp($vars['origin'], 'Web')
+                && $vars['userId'] && !$vars['staffId']) {
+            $thread = Thread::lookup($vars['threadId']);
+            $ticket = $thread ? $thread->getObject() : null;
+            $draft = isset($vars['draft_id']) && is_numeric($vars['draft_id'])
+                ? Draft::lookup($vars['draft_id']) : null;
+            $clientFileIds = Draft::getClientAllowedFileIds(
+                $ticket instanceof Ticket ? $ticket->getId() : 0, $draft);
+            // The file-upload widget has already checked these IDs against
+            // the current session before passing them to this method.
+            foreach ((array) $vars['files'] as $file) {
+                if ($file instanceof AttachmentFile)
+                    $clientFileIds[$file->getId()] = true;
+                elseif (is_array($file) && isset($file['id']))
+                    $clientFileIds[$file['id']] = true;
+            }
+        }
+
         $attached_files = array();
         foreach (array(
             // Web uploads and canned attachments
@@ -1746,7 +1765,7 @@ implements TemplateVariable {
             // Emailed or API attachments
             $vars['attachments'],
             // Inline images (attached to the draft)
-            Draft::getAttachmentIds($body),
+            Draft::getAttachmentIds($body, $clientFileIds),
         ) as $files
         ) {
             if (is_array($files)) {
@@ -1766,6 +1785,18 @@ implements TemplateVariable {
                     $attached_files[$F['key']] = $F;
                 }
             }
+        }
+
+        // A web client must not leave an unrelated CID in the stored body:
+        // mail and PDF rendering can resolve those keys independently.
+        if ($clientFileIds !== null) {
+            $allowedKeys = array_fill_keys(array_map('strtolower',
+                array_keys($attached_files)), true);
+            $body = preg_replace_callback('/cid:([\\w.-]{32})/i',
+                function($match) use ($allowedKeys) {
+                    return isset($allowedKeys[strtolower($match[1])])
+                        ? $match[0] : '';
+                }, $body);
         }
 
         // Change <img src="cid:"> inside the message to point to a unique

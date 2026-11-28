@@ -45,11 +45,12 @@ if ($_POST) {
             $vars['files'] = $attachments->getFiles();
     }
 
-    // Drop the draft.. If there are validation errors, the content
-    // submitted will be displayed back to the user
+    // Keep the draft through ticket creation so its inline images can be
+    // checked against the files this client actually uploaded.
+    $ticket = Ticket::create($vars, $errors, SOURCE);
+    // If there are validation errors, submitted content is shown again.
     Draft::deleteForNamespace('ticket.client.'.substr(session_id(), -12));
-    //Ticket::create...checks for errors..
-    if(($ticket=Ticket::create($vars, $errors, SOURCE))){
+    if($ticket){
         $msg=__('Support ticket request created');
         // Drop session-backed form data
         unset($_SESSION[':form-data']);

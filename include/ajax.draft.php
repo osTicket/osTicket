@@ -28,11 +28,20 @@ class DraftAjaxAPI extends AjaxController {
         ));
     }
 
-    static function _getDraft($draft) {
+    static function _getDraft($draft, $client=false) {
         if (!$draft || !$draft instanceof Draft)
             Http::response(205, "Draft not found. Create one first");
 
-        $body = Format::viewableImages($draft->getBody());
+        $allowedFileIds = null;
+        if ($client) {
+            $suffix = substr($draft->getNamespace(), 14);
+            $ticketId = $suffix == substr(session_id(), -12)
+                ? 0 : (int) $suffix;
+            $allowedFileIds = Draft::getClientAllowedFileIds($ticketId,
+                $draft);
+        }
+        $body = Format::viewableImages($draft->getBody(), array(), false,
+            $allowedFileIds);
 
         header('Content-Type: application/json; charset=UTF-8');
         echo JsonDataEncoder::encode(array(
@@ -189,7 +198,7 @@ class DraftAjaxAPI extends AjaxController {
                 Http::response(205, "Draft not found. Create one first");
             }
         }
-        return self::_getDraft($draft);
+        return self::_getDraft($draft, true);
     }
 
     function updateDraftClient($id) {

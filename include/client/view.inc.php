@@ -203,6 +203,11 @@ echo $attrs; ?>><?php echo $draft ?: $info['message'];
 // Hover support for all inline images
 $urls = array();
 foreach ($ticket->getThread()->getEntries() as $entry) {
+    // Internal notes are not part of the client thread. Do not issue
+    // download URLs for their inline attachments in the page script.
+    if (!in_array($entry->getType(), array('M', 'R'))
+            && $entry->getUserId() != $clientId)
+        continue;
     foreach ($entry->attachments as $attachment) {
         if (!$attachment->inline)
             continue;
