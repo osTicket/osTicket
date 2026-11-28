@@ -229,10 +229,19 @@ class Draft extends VerySimpleModel {
 
     static function cleanup() {
         // Keep drafts for two weeks (14 days)
-        $sql = 'DELETE FROM '.DRAFT_TABLE
-            ." WHERE (updated IS NULL AND datediff(now(), created) > 14)
-                OR datediff(now(), updated) > 14";
-        return db_query($sql);
+        $expired = '(d.updated IS NULL AND datediff(now(), d.created) > 14)
+            OR datediff(now(), d.updated) > 14';
+        $deleted = db_query('DELETE d, a FROM '.DRAFT_TABLE.' d
+            LEFT JOIN '.ATTACHMENT_TABLE." a
+                ON a.type = 'D' AND a.object_id = d.id
+            WHERE ".$expired);
+        if (!$deleted)
+            return false;
+
+        // Remove references left by earlier cleanup runs as well.
+        return db_query('DELETE a FROM '.ATTACHMENT_TABLE.' a
+            LEFT JOIN '.DRAFT_TABLE." d ON d.id = a.object_id
+            WHERE a.type = 'D' AND a.object_id > 0 AND d.id IS NULL");
     }
 }
 
