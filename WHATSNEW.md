@@ -12,6 +12,17 @@ Los cambios con fecha y archivos modificados están en
 [NOTICE.md](NOTICE.md). Cómo se publican las versiones:
 [tools/release/LEEME.md](tools/release/LEEME.md).
 
+MiHelpdesk 1.0.0-rc2 (versión de prueba)
+----------------------------------------
+Segunda versión de prueba. Reemplaza a 1.0.0-rc1, con todo lo de esa
+versión y además:
+
+**Seguridad**
+* FPDI, la biblioteca de los PDF, actualizada a 2.6.10: un PDF manipulado
+  podía agotar la memoria del servidor (GHSA-2mgw-7q6p-8grg).
+* polyfill-intl-idn, del correo, actualizada a 1.43.0: algunos dominios
+  `xn--` se interpretaban mal (GHSA-2xf4-cg6j-vhgq).
+
 MiHelpdesk 1.0.0-rc1 (versión de prueba)
 ----------------------------------------
 Primera versión de MiHelpdesk, basada en **osTicket v1.18.4**. Es una
