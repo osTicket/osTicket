@@ -80,9 +80,9 @@
             'dev_requirement' => false,
         ),
         'setasign/fpdi' => array(
-            'pretty_version' => 'v2.6.4',
-            'version' => '2.6.4.0',
-            'reference' => '4b53852fde2734ec6a07e458a085db627c60eada',
+            'pretty_version' => 'v2.6.10',
+            'version' => '2.6.10.0',
+            'reference' => 'be29a9d43c64f06569c1075f181e43d829a3d5bb',
             'type' => 'library',
             'install_path' => __DIR__ . '/../setasign/fpdi',
             'aliases' => array(),

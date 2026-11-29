@@ -30,6 +30,17 @@ Base
 Historial de cambios
 --------------------
 
+### 2026-11-29 — Bibliotecas actualizadas por seguridad (varreaga)
+
+* `include/mpdf/vendor/setasign/fpdi`: 2.6.4 → 2.6.10 (corrige
+  GHSA-2mgw-7q6p-8grg: un PDF manipulado podía agotar la memoria o dejar el
+  proceso en un ciclo infinito).
+* `include/laminas-mail/vendor/symfony/polyfill-intl-idn`: 1.29.0 → 1.43.0
+  (corrige GHSA-2xf4-cg6j-vhgq: dominios `xn--` con contenido solo ASCII se
+  tomaban como su forma decodificada).
+* `composer.lock` e `installed.json`/`installed.php` de ambas carpetas,
+  actualizados para reflejar las versiones nuevas.
+
 ### 2026-11-27 — Versiones y paquete de instalación (varreaga)
 
 * `bootstrap.php`: `APP_VERSION` (versión de MiHelpdesk) y
