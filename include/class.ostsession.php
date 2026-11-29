@@ -423,7 +423,11 @@ class DatabaseSessionRecord extends VerySimpleModel
         }
         catch (DoesNotExist $e) {
             // We're auto-creating model (unsaved) when one doesn't exist?
-            $record = ($autocreate && ctype_alnum($id)) ? self::create($id) : null;
+            // PHP's six-bit session IDs can also contain commas and hyphens.
+            if ($autocreate && is_string($id) && preg_match('/\A[A-Za-z0-9,-]+\z/', $id))
+                $record = self::create($id);
+            else
+                $record = null;
         }
         catch (OrmException | Exception $ex) {
             // This could happen if more than one record exits in the
