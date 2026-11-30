@@ -57,6 +57,8 @@ class mPDFWithLocalImages extends Mpdf {
         $html = preg_replace('/<(?:base|link)\b[^>]*>/i', '', $html);
         $this->whitelistStreamWrappers = array();
         $self = $this;
+        // Remote avatars cannot load under the PDF resource guard.
+        $html = preg_replace('~<img\b[^>]*\bclass="avatar"[^>]*\bsrc="(?:https?:)?//[^"]*"[^>]*>~i', '', $html);
         $images = $cids = array();
         // Try and get information for all the files in one query
         if (preg_match_all('/\bsrc\s*=\s*(["\'])\s*cid:\s*([\w._-]{32})\s*\1/i', $html, $cids)) {
