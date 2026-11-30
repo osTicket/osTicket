@@ -39,7 +39,7 @@ if(($users=$thread->getCollaborators())) {?>
                         (($U = $user->getUser()) && ($A = $U->getAvatar()))
                             ? $U->getAvatar()->getImageTag(24) : '',
                         Format::htmlchars($user->getName()),
-                        $user->getEmail());
+                        Format::htmlchars($user->getEmail()));
 
             echo sprintf('<td width="10">
                 <input type="hidden" name="del[]" id="d%d" value="">

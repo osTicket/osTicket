@@ -257,13 +257,13 @@ if($ticket->isOverdue())
                         <li><a class="confirm-action" id="ticket-banemail"
                             href="#banemail"><i class="icon-ban-circle"></i> <?php echo sprintf(
                                 Format::htmlchars(__('Ban Email <%s>')),
-                                $ticket->getEmail()); ?></a></li>
+                                Format::htmlchars($ticket->getEmail())); ?></a></li>
                 <?php
                      } elseif($unbannable) { ?>
                         <li><a  class="confirm-action" id="ticket-banemail"
                             href="#unbanemail"><i class="icon-undo"></i> <?php echo sprintf(
                                 Format::htmlchars(__('Unban Email <%s>')),
-                                $ticket->getEmail()); ?></a></li>
+                                Format::htmlchars($ticket->getEmail())); ?></a></li>
                     <?php
                      }
                   }
@@ -442,7 +442,7 @@ if($ticket->isOverdue())
                 <tr>
                     <th><?php echo __('Email'); ?>:</th>
                     <td>
-                        <span id="user-<?php echo $ticket->getOwnerId(); ?>-email"><?php echo $ticket->getEmail(); ?></span>
+                        <span id="user-<?php echo $ticket->getOwnerId(); ?>-email"><?php echo Format::htmlchars($ticket->getEmail()); ?></span>
                     </td>
                 </tr>
 <?php   if ($user->getOrganization()) { ?>
@@ -1287,11 +1287,11 @@ if ($errors['err'] && isset($_POST['a'])) {
         <?php echo __('Are you sure you want to flag the ticket as <font color="red"><b>overdue</b></font>?');?>
     </p>
     <p class="confirm-action" style="display:none;" id="banemail-confirm">
-        <?php echo sprintf(__('Are you sure you want to <b>ban</b> %s?'), $ticket->getEmail());?> <br><br>
+        <?php echo sprintf(__('Are you sure you want to <b>ban</b> %s?'), Format::htmlchars($ticket->getEmail()));?> <br><br>
         <?php echo __('New tickets from the email address will be automatically rejected.');?>
     </p>
     <p class="confirm-action" style="display:none;" id="unbanemail-confirm">
-        <?php echo sprintf(__('Are you sure you want to <b>remove</b> %s from ban list?'), $ticket->getEmail()); ?>
+        <?php echo sprintf(__('Are you sure you want to <b>remove</b> %s from ban list?'), Format::htmlchars($ticket->getEmail())); ?>
     </p>
     <p class="confirm-action" style="display:none;" id="release-confirm">
         <?php echo sprintf(__('Are you sure you want to <b>unassign</b> ticket from <b>%s</b>?'), $ticket->getAssigned()); ?>

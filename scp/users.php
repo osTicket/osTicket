@@ -64,7 +64,7 @@ if ($_POST) {
             elseif ($user->getAccount()->isConfirmed())
                 $errors['err'] = __('Account is already confirmed');
             elseif ($user->getAccount()->sendConfirmEmail())
-                $msg = sprintf(__('Account activation email sent to %s'),$user->getEmail());
+                $msg = sprintf(__('Account activation email sent to %s'),Format::htmlchars($user->getEmail()));
             else
                 $errors['err'] = sprintf('%s - %s', __('Unable to send account activation email'), __('Please try again!'));
             break;
@@ -72,7 +72,7 @@ if ($_POST) {
             if (!$user || !$user->getAccount())
                 $errors['err'] = sprintf(__('%s: Unknown or invalid'), __('end user account'));
             elseif ($user->getAccount()->sendResetEmail())
-                $msg = sprintf(__('Account password reset email sent to %s'),$user->getEmail());
+                $msg = sprintf(__('Account password reset email sent to %s'),Format::htmlchars($user->getEmail()));
             else
                 $errors['err'] = sprintf('%s - %s', __('Unable to send account password reset email'), __('Please try again!'));
             break;

@@ -152,7 +152,7 @@ img.avatar {
     <th><?php echo __('Priority'); ?></th>
     <td><?php echo $ticket->getPriority(); ?></td>
     <th><?php echo __('Email'); ?></th>
-    <td><?php echo $ticket->getEmail(); ?></td>
+    <td><?php echo Format::htmlchars($ticket->getEmail()); ?></td>
 </tr>
 <tr>
     <th><?php echo __('Department'); ?></th>

@@ -42,7 +42,7 @@ if ($_POST)
                 return false;
                 "><i class="icon-user"></i>
             <span id="client-name"><?php echo Format::htmlchars($user->getName()); ?></span>
-            &lt;<span id="client-email"><?php echo $user->getEmail(); ?></span>&gt;
+            &lt;<span id="client-email"><?php echo Format::htmlchars($user->getEmail()); ?></span>&gt;
             </a>
             <a class="inline action-button" style="overflow:inherit" href="#"
                 onclick="javascript:

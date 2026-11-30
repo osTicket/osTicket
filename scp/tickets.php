@@ -356,7 +356,7 @@ if($_POST && !$errors):
                     } elseif(BanList::includes($ticket->getEmail())) {
                         $errors['err']=__('Email already in banlist');
                     } elseif(Banlist::add($ticket->getEmail(),$thisstaff->getName())) {
-                        $msg=sprintf(__('Email %s added to banlist'),$ticket->getEmail());
+                        $msg=sprintf(__('Email %s added to banlist'),Format::htmlchars($ticket->getEmail()));
                     } else {
                         $errors['err']=__('Unable to add the email to banlist');
                     }

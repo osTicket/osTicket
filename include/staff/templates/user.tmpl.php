@@ -28,7 +28,7 @@ if ($info['error']) {
     } ?>
     <div><b><?php
     echo Format::htmlchars($user->getName()->getOriginal()); ?></b></div>
-    <div class="faded">&lt;<?php echo $user->getEmail(); ?>&gt;</div>
+    <div class="faded">&lt;<?php echo Format::htmlchars($user->getEmail()); ?>&gt;</div>
     <?php
     if (($org=$user->getOrganization())) { ?>
     <div style="margin-top: 7px;"><?php echo $org->getName(); ?></div>

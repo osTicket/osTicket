@@ -45,7 +45,7 @@ if ($thisstaff->hasPerm(User::PERM_CREATE)) { ?>
 <?php }
 if ($user) { ?>
     <div><strong id="user-name"><?php echo Format::htmlchars($user->getName()->getOriginal()); ?></strong></div>
-    <div>&lt;<span id="user-email"><?php echo $user->getEmail(); ?></span>&gt;</div>
+    <div>&lt;<span id="user-email"><?php echo Format::htmlchars($user->getEmail()); ?></span>&gt;</div>
 <?php if (empty($info['selection_only'])) { ?>
     <?php
     if ($org=$user->getOrganization()) { ?>

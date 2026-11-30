@@ -106,7 +106,7 @@ echo '</div>';
                         ($collab->isActive()? 'comments' :  'comment-alt'),
                         $collab->getUserId(),
                         $collab->getName(),
-                        $collab->getEmail());
+                        Format::htmlchars($collab->getEmail()));
             }
         }  else {
             echo __("Task doesn't have any collaborators.");
