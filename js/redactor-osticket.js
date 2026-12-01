@@ -76,14 +76,17 @@
         this.app.statusbar.remove('draft');
     },
 
-    _setup: function (draft_id) {
+    _setup: function (draft_id, rebind) {
         this.opts.draftId = draft_id;
         this.$textarea.closest('form').find('input[name="draft_id"]').val(draft_id);
+        this.$textarea.attr('data-draft-id', draft_id);
         this.opts.autosave = 'ajax.php/draft/' + draft_id;
         this.opts.clipboardUpload =
         this.opts.imageUpload =
             'ajax.php/draft/' + draft_id + '/attach';
         this.opts.imageCaption = false;
+        if (rebind)
+            return;
 
         // Add [Delete Draft] button to the toolbar
         if (this.opts.draftDelete) {
@@ -115,7 +118,6 @@
         // the URL to send updates in the future
         if (!this.opts.draftId && data.draft_id) {
             this._setup(data.draft_id);
-            $(this.app.rootElement).attr('data-draft-id', this.opts.draftId);
         }
 
         this.statusbar.add('draft', __('all changes saved'));
@@ -141,7 +143,10 @@
 
     onimage: {
         uploaded: function(image, response) {
-            this.onautosave(null, null, response[Object.keys(response)[0]]);
+            var data = response[Object.keys(response)[0]];
+            if (this.opts.draftId && data.draft_id != this.opts.draftId)
+                this._setup(data.draft_id, true);
+            this.onautosave(null, null, data);
         },
         uploadError: function (response) {
             this.displayError(response);
