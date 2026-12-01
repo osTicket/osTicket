@@ -457,6 +457,20 @@ class ClientAccount extends UserAccount {
 					__('Invalid reset token. Logout and try again');
 			if ($errors['err'])
 				unset($_SESSION['_client']['reset-token']);
+			else {
+				if (empty($vars['passwd1']))
+					$errors['passwd1'] = __('New password is required');
+				elseif (!isset($vars['passwd2'])
+						|| strcmp($vars['passwd1'], $vars['passwd2']))
+					$errors['passwd2'] = __('Passwords do not match');
+				else {
+					try {
+						UserAccount::checkPassword($vars['passwd1']);
+					} catch (BadPassword $ex) {
+						$errors['passwd1'] = $ex->getMessage();
+					}
+				}
+			}
 		} elseif ($vars['passwd1'] || $vars['passwd2'] || $vars['cpasswd']) {
 
             if (!$vars['passwd1'])

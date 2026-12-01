@@ -53,6 +53,10 @@ if ($user && $_POST) {
         Http::redirect('tickets.php');
 }
 elseif ($_POST) {
+    if (!isset($_POST['do'])
+            || !in_array($_POST['do'], array('create', 'import'), true))
+        Http::response(403, __('Access denied'));
+
     $import = null;
     if (isset($_POST['do']) && $_POST['do'] === 'import') {
         $import = isset($_SESSION['_client']['registration_import'])
@@ -85,6 +89,9 @@ elseif ($_POST) {
     if ($thisclient) {
         $user_form->getField('email')->configure('disabled', true);
         $user_form->getField('email')->value = $thisclient->getEmail();
+        // Keep every form alias bound to the guest's ticket identity.
+        foreach ($user_form->getField('email')->getFormNames() as $name)
+            unset($_POST[$name]);
         $_POST['email'] = $thisclient->getEmail();
     }
 
@@ -103,6 +110,10 @@ elseif ($_POST) {
 
     if (!$user_form->isValid(function($f) { return $f->isVisibleToUsers(); }))
         $errors['err'] = __('Incomplete client information');
+    elseif ($_POST['do'] === 'create') {
+        // The mailbox owner sets the password after confirming the email.
+        $_POST['passwd1'] = $_POST['passwd2'] = '';
+    }
     elseif (!$_POST['backend'] && !$_POST['passwd1'])
         $errors['passwd1'] = __('New password is required');
     elseif (!$_POST['backend'] && $_POST['passwd2'] != $_POST['passwd1'])
