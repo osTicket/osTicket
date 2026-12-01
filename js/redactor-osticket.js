@@ -141,7 +141,7 @@
 
     onimage: {
         uploaded: function(image, response) {
-            this.onautosave(null, null, response);
+            this.onautosave(null, null, response[Object.keys(response)[0]]);
         },
         uploadError: function (response) {
             this.displayError(response);
