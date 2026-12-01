@@ -1823,25 +1823,6 @@ implements TemplateVariable {
             }
         }
 
-        // Web and email messages must not retain unrelated CIDs:
-        // mail and PDF rendering can resolve those keys independently.
-        if ($allowedFileIds !== null) {
-            $allowedKeys = array_fill_keys(array_map('strtolower',
-                array_keys($attached_files)), true);
-            foreach ($attached_files as $file) {
-                $match = array();
-                if (isset($file['cid'])
-                        && preg_match('/^([\\w.-]{32})(?:@|$)/',
-                            $file['cid'], $match))
-                    $allowedKeys[strtolower($match[1])] = true;
-            }
-            $body = preg_replace_callback('/cid:([\\w.-]{32})/i',
-                function($match) use ($allowedKeys) {
-                    return isset($allowedKeys[strtolower($match[1])])
-                        ? $match[0] : '';
-                }, $body);
-        }
-
         // Change <img src="cid:"> inside the message to point to a unique
         // hash-code for the attachment. Since the content-id will be
         // discarded, only the unique hash-code (key) will be available to
@@ -1855,6 +1836,19 @@ implements TemplateVariable {
                     . preg_quote($a['cid'], '/').'\1/i',
                     'src="cid:'.$key.'"', $body);
             }
+        }
+
+        // Web and email messages must not retain unrelated CIDs:
+        // mail and PDF rendering can resolve those keys independently.
+        // Rewrite MIME CIDs above before checking stored file keys.
+        if ($allowedFileIds !== null) {
+            $allowedKeys = array_fill_keys(array_map('strtolower',
+                array_keys($attached_files)), true);
+            $body = preg_replace_callback('/cid:([\w.@-]+)/i',
+                function($match) use ($allowedKeys) {
+                    return isset($allowedKeys[strtolower($match[1])])
+                        ? $match[0] : '';
+                }, $body);
         }
 
         // Set body here after it was rewritten to capture the stored file
