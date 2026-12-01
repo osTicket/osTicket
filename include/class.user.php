@@ -546,6 +546,8 @@ implements TemplateVariable, Searchable {
     }
 
     function updateInfo($vars, &$errors, $staff=false) {
+        global $thisclient, $thisstaff;
+
         $isEditable = function ($f) use($staff) {
             return ($staff ? $f->isEditableToStaff() :
                     $f->isEditableToUsers());
@@ -554,6 +556,23 @@ implements TemplateVariable, Searchable {
         $forms = $this->getForms($vars, $isEditable);
         foreach ($forms as $entry) {
             $entry->setSource($vars);
+            // An authenticated client must verify a new address before it
+            // becomes the login, recovery, and notification destination.
+            if (!$staff && !$thisstaff && $thisclient
+                    && !$thisclient->isGuest()
+                    && $thisclient->getId() == $this->getId()
+                    && $entry->getDynamicForm()->get('type') == 'U'
+                    && ($email = $entry->getField('email'))
+                    && $isEditable($email)) {
+                $submitted = $email->getClean(false);
+                if ($submitted && strcasecmp($submitted,
+                        $this->getDefaultEmailAddress())) {
+                    $errors['email'] = __('Confirm a new email address before using it.');
+                    return false;
+                }
+                // The normal profile form may omit its disabled email field.
+                $email->setValue($this->getDefaultEmailAddress());
+            }
             if ($staff && !$entry->isValidForStaff(true))
                 $valid = false;
             elseif (!$staff && !$entry->isValidForClient(true))
