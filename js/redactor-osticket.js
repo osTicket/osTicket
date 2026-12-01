@@ -78,6 +78,7 @@
 
     _setup: function (draft_id) {
         this.opts.draftId = draft_id;
+        this.$textarea.closest('form').find('input[name="draft_id"]').val(draft_id);
         this.opts.autosave = 'ajax.php/draft/' + draft_id;
         this.opts.clipboardUpload =
         this.opts.imageUpload =
@@ -195,6 +196,7 @@
             type: 'delete',
             success: function() {
                 self.draft_id = self.opts.draftId = undefined;
+                self.$textarea.closest('form').find('input[name="draft_id"]').val('');
                 self.app.statusbar.remove('draft');
                 self.app.source.setCode(self.opts.draftOriginal || '');
                 self.opts.autosave = self.autoCreateUrl;
