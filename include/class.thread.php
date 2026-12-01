@@ -1812,7 +1812,8 @@ implements TemplateVariable {
                 }
                 foreach ($entry->normalizeFileInfo($files) as $F) {
                     if (!empty($F['inline'])
-                            && (!isset($F['file']) || !$F['file']->isInlineSafeImage()))
+                            && (!($file = AttachmentFile::lookup($F['id']))
+                                || !$file->isInlineSafeImage()))
                         $F['inline'] = false;
 
                     // Deduplicate on the `key` attribute. The key is
