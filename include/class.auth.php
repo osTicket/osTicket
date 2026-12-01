@@ -1583,26 +1583,42 @@ abstract class PasswordPolicy extends ServiceRegistry {
 
     static function cleanSessions($model, $user=null) {
         $criteria = array();
+        $realm = null;
+        $keepCurrent = false;
 
         switch (true) {
             case ($model instanceof Staff):
+                $realm = 'staff';
                 $criteria['user_id'] = $model->getId();
 
-                if ($user && ($model->getId() == $user->getId()))
+                $keepCurrent = $user instanceof StaffSession
+                    && $model->getId() == $user->getId();
+                if ($keepCurrent)
                     array_push($criteria,
                         Q::not(array('session_id' => $user->session->session_id)));
                 break;
             case ($model instanceof User):
+                $realm = 'client';
                 $regexp = '_auth\|.*"user";[a-z]+:[0-9]+:\{[a-z]+:[0-9]+:"id";[a-z]+:'.$model->getId();
                 $criteria['user_id'] = 0;
                 $criteria['session_data__regex'] = $regexp;
 
-                if ($user)
+                $keepCurrent = $user instanceof ClientSession
+                    && $model->getId() == $user->getId();
+                if ($keepCurrent)
                     array_push($criteria,
                         Q::not(array('session_id' => $user->session->session_id)));
                 break;
             default:
                 return false;
+        }
+
+        // Storage backends other than database cannot delete arbitrary PHP
+        // sessions. The account version rejects them on their next request.
+        $version = SessionRevocationVersion::advance($realm, $model->getId());
+        if ($keepCurrent) {
+            $user->session->setRevocationVersion($version);
+            $user->setSessionToken($user->getSessionToken());
         }
 
         return DatabaseSessionRecord::objects()->filter($criteria)->delete();

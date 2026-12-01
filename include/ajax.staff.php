@@ -259,12 +259,15 @@ class StaffAjaxAPI extends AjaxController {
                             // Mark the settings as verified
                             if (($config = $staff->get2FAConfig($auth->getId()))) {
                                 $config['verified'] = time();
-                                $staff->updateConfig(array(
-                                            $auth->getId() => JsonDataEncoder::encode($config)));
+                                if ($staff->updateConfig(array(
+                                            $auth->getId() => JsonDataEncoder::encode($config)))) {
+                                    Signal::send('auth.clean', $staff, $thisstaff);
+                                    $auth = null;
+                                    $info['notice'] = __('Setup completed successfully');
+                                }
                             }
-                            // We're done here
-                            $auth = null;
-                            $info['notice'] = __('Setup completed successfully');
+                            if ($auth)
+                                $info['error'] = __('Unable to save 2FA setup.');
                         } else {
                             $info['error'] = __('Unable to verify the token - try again!');
                         }
@@ -318,7 +321,8 @@ class StaffAjaxAPI extends AjaxController {
 
         $default_2fa = ConfigItem::getConfigsByNamespace('staff.'.$staffId, 'default_2fa');
 
-        if ($default_2fa)
-            $default_2fa->delete();
+        if ($default_2fa && $default_2fa->delete()
+                && ($staff = Staff::lookup((int) $staffId)))
+            Signal::send('auth.clean', $staff, $thisstaff);
     }
 }
