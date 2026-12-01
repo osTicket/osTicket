@@ -14,11 +14,10 @@
     vim: expandtab sw=4 ts=4 sts=4:
 **********************************************************************/
 require_once INCLUDE_DIR.'class.user.php';
+require_once INCLUDE_DIR.'class.ticketauthtoken.php';
 
 abstract class TicketUser
 implements EmailContact, ITicketUser, TemplateVariable {
-
-    static private $token_regex = '/^(?P<type>\w{1})(?P<algo>\d+)x(?P<hash>.*)$/i';
 
     protected  $user;
     protected $_guest = false;
@@ -91,29 +90,24 @@ implements EmailContact, ITicketUser, TemplateVariable {
 
     static function lookupByToken($token) {
 
-        //Expecting well formatted token see getAuthToken routine for details.
-        $matches = array();
-        if (!preg_match(static::$token_regex, $token, $matches))
+        // Older auth and t/e/a links have no issue time and expire at rollout.
+        if (!($info = TicketAccessToken::inspect($token)))
             return null;
 
-        //Unpack the user and ticket ids
-        $matches +=unpack('Vuid/Vtid',
-                Base32::decode(strtolower(substr($matches['hash'], 0, 13))));
-
         $user = null;
-        if (!($ticket = Ticket::lookup($matches['tid'])))
+        if (!($ticket = Ticket::lookup($info['ticket'])))
             // Require a ticket for now
             return null;
 
-        switch ($matches['type']) {
+        switch ($info['role']) {
             case 'c': //Collaborator c
-                if (($user = Collaborator::lookup($matches['uid']))
-                        && $user->getTicketId() != $matches['tid'])
+                if (($user = Collaborator::lookup($info['user']))
+                        && $user->getTicketId() != $info['ticket'])
                     $user = null;
                 break;
             case 'o': //Ticket owner
                 if (($user = $ticket->getOwner())
-                        && $user->getId() != $matches['uid']) {
+                        && $user->getId() != $info['user']) {
                     $user = null;
                 }
                 break;
@@ -121,7 +115,8 @@ implements EmailContact, ITicketUser, TemplateVariable {
 
         if (!$user
                 || !$user instanceof ITicketUser
-                || strcasecmp($ticket->getAuthToken($user, $matches['algo']), $token))
+                || !TicketAccessToken::verify($ticket, $user, $token,
+                    $info['issued']))
             return false;
 
         return $user;

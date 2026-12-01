@@ -1321,24 +1321,11 @@ implements RestrictedAccess, Threadable, Searchable {
         return true;
     }
 
-    function getAuthToken($user, $algo=1) {
-
-        //Format: // <user type><algo id used>x<pack of uid & tid><hash of the algo>
-        $authtoken = sprintf('%s%dx%s',
-                ($user->getId() == $this->getOwnerId() ? 'o' : 'c'),
-                $algo,
-                Base32::encode(pack('VV',$user->getId(), $this->getId())));
-
-        switch($algo) {
-            case 1:
-                $authtoken .= substr(base64_encode(
-                            md5($user->getId().$this->getCreateDate().$this->getId().SECRET_SALT, true)), 8);
-                break;
-            default:
-                return null;
-        }
-
-        return $authtoken;
+    function getAuthToken($user, $algo=2) {
+        if ($algo != 2)
+            return null;
+        require_once INCLUDE_DIR.'class.ticketauthtoken.php';
+        return TicketAccessToken::issue($this, $user);
     }
 
     function sendAccessLink($user) {

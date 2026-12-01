@@ -1316,17 +1316,6 @@ class AuthTokenAuthentication extends UserAuthenticationBackend {
             if (($u = TicketUser::lookupByToken($_GET['auth'])))
                 $user = new ClientSession($u);
         }
-        // Support old ticket based tokens.
-        elseif ($_GET['t'] && $_GET['e'] && $_GET['a']) {
-            if (($ticket = Ticket::lookupByNumber($_GET['t'], $_GET['e']))
-                    // Using old ticket auth code algo - hardcoded here because it
-                    // will be removed in ticket class in the upcoming rewrite
-                    && strcasecmp((string) $_GET['a'], md5($ticket->getId()
-                            .  strtolower($_GET['e']) . SECRET_SALT)) === 0
-                    && ($owner = $ticket->getOwner()))
-                $user = new ClientSession($owner);
-        }
-
         return $user;
     }
 
