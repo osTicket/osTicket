@@ -656,6 +656,11 @@ abstract class StaffAuthenticationBackend  extends AuthenticationBackend {
                     $_2fa->getId(), md5($token.$staff->getId()), time());
         }
 
+        // Do not write authentication state to a session ID known before login.
+        if (!$staff->regenerateSession(0))
+            return false;
+        $ost->getCSRF()->rotate();
+
         // Tag the authkey.
         $authkey = $bk->getBkId().':'.$authkey;
         // Now set session crap and lets roll baby!
@@ -855,6 +860,11 @@ abstract class UserAuthenticationBackend  extends AuthenticationBackend {
             elseif ($acct->isLocked())
                 throw new AccessDenied(__('Account is administratively locked'));
         }
+
+        // The old anonymous session must never receive an authenticated key.
+        if (!$user->regenerateSession(0))
+            return false;
+        $ost->getCSRF()->rotate();
 
         // Tag the user and associated ticket in the SESSION
         $this->setAuthKey($user, $bk, $authkey);
