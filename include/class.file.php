@@ -242,12 +242,22 @@ class AttachmentFile extends VerySimpleModel
     }
 
     function getDownloadUrl($options=array()) {
-        // Add attachment ref id if object type is set
-        if (isset($options['type'])
-                && !isset($options['id'])
-                && ($a=$this->getAttachmentReference(array(
-                            'type' => $options['type']))))
-            $options['id'] = $a->getId();
+        global $thisstaff;
+
+        if (isset($options['type']) && !isset($options['id'])) {
+            if (!isset($options['object_id']))
+                return null;
+            $criteria = ['type' => $options['type'], 'object_id' => $options['object_id']];
+            $attachment = $this->getAttachmentReference($criteria);
+            if ($attachment)
+                $options['id'] = $attachment->getId();
+            elseif (!$thisstaff || empty($options['allow_file_only']))
+                return null;
+        }
+
+        if (empty($options['id']) && !$thisstaff
+                && $this->classifyDownload() === self::DOWNLOAD_PRIVATE)
+            return null;
 
         // Force attachment disposition if not inline-safe image
         if (isset($options['disposition'])
@@ -264,11 +274,13 @@ class AttachmentFile extends VerySimpleModel
     const DOWNLOAD_PRIVATE = 'private';
     private const DETACHED_UPLOAD = 'detached';
 
-    private function classifyDownload() {
+    private function classifyDownload($fileOnly=true) {
         // Both probes must see the same set of references. Each can stop at one row.
         $refs = Attachment::objects()->filter(array('file_id' => $this->getId()))
             ->order_by(false)->values_flat('id')->limit(1);
-        $privateRefs = $refs->copy()->filter(array('type__in' => array('H', 'E')));
+        // Page and FAQ links need the owning row to check current publication.
+        $types = $fileOnly ? ['H', 'E', 'D', 'P', 'F'] : ['H', 'E', 'D'];
+        $privateRefs = $refs->copy()->filter(array('type__in' => $types));
         $files = static::objects()->filter(array('id' => $this->getId()))
             ->values('ft')->annotate(array('private_ref' => $privateRefs, 'any_ref' => $refs));
         $file = $files[0] ?? null;
@@ -283,16 +295,36 @@ class AttachmentFile extends VerySimpleModel
 
     /** Return the authorized download policy, or false if access is denied. */
     function getDownloadAccess($staff, $client, $attachment=null) {
+        // Publication can change while a link is valid. Stream authorized
+        // page and FAQ files with no-store so the next download checks again.
+        if ($attachment && $attachment->type == 'P') {
+            if (!($page = Page::lookup($attachment->object_id)))
+                return false;
+            $published = $page->isActive() && in_array($page->getType(), [
+                'landing', 'offline', 'thank-you', 'other',
+                'banner-staff', 'banner-client',
+                'registration-confirm', 'registration-thanks',
+            ], true);
+            return ($published || ($staff && $staff->isAdmin())) ? self::DOWNLOAD_PRIVATE : false;
+        }
+        if ($attachment && $attachment->type == 'F') {
+            if (!($faq = FAQ::lookup($attachment->object_id)) || !$faq->getCategory())
+                return false;
+            return ($staff || $faq->isPublished()) ? self::DOWNLOAD_PRIVATE : false;
+        }
+
+        if ($attachment && $attachment->type == 'D')
+            return isset($_SESSION[':draftUploads'][$attachment->getId()]) ? self::DOWNLOAD_PRIVATE : false;
+
         // A selected private reference may carry its own filename.
         if ($attachment && ($attachment->type == 'H' || $attachment->type == 'E'))
             return $attachment->canDownload($staff, $client) ? self::DOWNLOAD_PRIVATE : false;
 
-        $access = $this->classifyDownload();
+        $access = $this->classifyDownload($attachment === null);
         if ($access === self::DETACHED_UPLOAD)
             return isset($_SESSION[':uploadedFiles'][$this->getId()]) ? self::DOWNLOAD_PRIVATE : false;
         if ($access === self::DOWNLOAD_PRIVATE
-                && ((!$staff && !$client)
-                    || !Attachment::canDownloadFromParents($this->getId(), $staff, $client)))
+                && (!$staff || !Attachment::staffCanDownloadFromParents($this->getId(), $staff)))
             return false;
 
         return $access;
@@ -326,7 +358,7 @@ class AttachmentFile extends VerySimpleModel
         $expires = $gmnow + 86400 - ($gmnow % 86400);
 
         // Generate a signature based on secret content
-        $signature = static::_genUrlSignature($id, $key, $hash, $expires);
+        $signature = static::signAttachmentUrl($id, $key, $hash, $expires, $options['id'] ?? 0);
 
         // Handler / base url
         $handler = @$options['handler'] ?: ROOT_PATH . 'file.php';
@@ -341,33 +373,49 @@ class AttachmentFile extends VerySimpleModel
         if (isset($options['disposition']))
             $args['disposition'] =  $options['disposition'];
 
-        if (isset($options['id']))
-            $args['id'] =  $options['id'];
-
         return sprintf('%s?%s', $handler, http_build_query($args));
     }
 
+    private const DOWNLOAD_SIGNATURE_V2 = "\x02";
+
     function verifySignature($signature, $expires) {
-        $gmnow = Misc::gmtime();
-        if ($expires < $gmnow)
-            return false;
-
-        $check = static::_genUrlSignature($this->getId(), $this->getKey(),
-            $this->getSignature(), $expires);
-
-        return hash_equals($check, $signature);
+        return $this->getVerifiedAttachmentId($signature, $expires) !== false;
     }
 
-    static function _genUrlSignature($id, $key, $signature, $expires) {
-        $pieces = array(
+    // Return the reference, zero for file-only access, or false for an invalid link.
+    function getVerifiedAttachmentId($signature, $expires) {
+        if (!is_string($signature) || !is_scalar($expires)
+                || !ctype_digit((string) $expires) || $expires < Misc::gmtime())
+            return false;
+
+        // One version byte, four reference bytes (network order), and a 32-byte MAC.
+        if (strlen($signature) != 50)
+            return false;
+        $token = base64_decode(strtr($signature, '-_', '+/'), true);
+        if ($token === false || strlen($token) != 37 || $token[0] !== self::DOWNLOAD_SIGNATURE_V2)
+            return false;
+        $attachmentId = unpack('Nid', substr($token, 1, 4))['id'];
+        $check = static::signAttachmentUrl($this->getId(), $this->getKey(),
+            $this->getSignature(), $expires, $attachmentId);
+        return hash_equals($check, $signature) ? $attachmentId : false;
+    }
+
+    private static function signAttachmentUrl($id, $key, $signature, $expires, $attachmentId) {
+        $header = self::DOWNLOAD_SIGNATURE_V2.pack('N', $attachmentId);
+        $data = static::downloadSignatureData($id, $key, $signature, $expires);
+        $mac = hash_hmac('sha256', $header.$data, SECRET_SALT, true);
+        return rtrim(strtr(base64_encode($header.$mac), '+/', '-_'), '=');
+    }
+
+    private static function downloadSignatureData($id, $key, $signature, $expires) {
+        return implode("\n", array(
             'Host='.$_SERVER['HTTP_HOST'],
             'Path='.ROOT_PATH,
             'Id='.$id,
             'Key='.strtolower($key),
             'Hash='.$signature,
             'Expires='.$expires,
-        );
-        return hash_hmac('sha1', implode("\n", $pieces), SECRET_SALT);
+        ));
     }
 
     function download($name=false, $disposition=false, $expires=false,

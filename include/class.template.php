@@ -568,7 +568,7 @@ class EmailTemplate {
     }
 
     function getBodyWithImages() {
-        return Format::viewableImages($this->getBody());
+        return Format::viewableImages($this->getBody(), ['type' => 'T', 'object_id' => $this->getId()]);
     }
     function getCodeName() {
         return $this->ht['code_name'];

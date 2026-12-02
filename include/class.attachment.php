@@ -123,7 +123,7 @@ class Attachment extends VerySimpleModel {
     }
 
     /** Check shared-file references without loading the entire ORM relation. */
-    static function canDownloadFromParents($fileId, $staff, $client) {
+    static function staffCanDownloadFromParents($fileId, Staff $staff) {
         $fileId = (int) $fileId;
         $afterObjectId = null;
         $afterAttachmentId = null;
@@ -134,23 +134,21 @@ class Attachment extends VerySimpleModel {
         try {
             $refs = static::objects()->filter(array('file_id' => $fileId,
                 'type__in' => array('H', 'E')));
-            if ($staff instanceof Staff && !$client) {
-                $entries = ThreadEntry::objects()->filter(array('attachments__file_id' => $fileId,
-                        'thread__object_type__in' => array(ObjectModel::OBJECT_TYPE_TICKET,
-                            ObjectModel::OBJECT_TYPE_CHILD_TICKET)))
-                    ->exclude(array('flags__hasbit' => ThreadEntry::FLAG_HIDDEN))
-                    ->order_by(false)->values_flat('id')->limit(1);
-                foreach (Ticket::staffAttachmentTicketSets($staff) as $tickets) {
-                    if ($entries->copy()->filter(array('thread__object_id__in' => $tickets))->exists(true))
-                        return true;
-                }
-                // All ticket parents were checked. Preserve the separate form,
-                // task and directory permission rules for any remaining parents.
-                $others = ThreadEntry::objects()->filter(array('thread__object_type__in' => array(
-                        ObjectModel::OBJECT_TYPE_TASK, ObjectModel::OBJECT_TYPE_USER,
-                        ObjectModel::OBJECT_TYPE_ORG)))->order_by(false)->values_flat('id');
-                $refs->filter(Q::any(array('type' => 'E', 'object_id__in' => $others)));
+            $entries = ThreadEntry::objects()->filter(array('attachments__file_id' => $fileId,
+                    'thread__object_type__in' => array(ObjectModel::OBJECT_TYPE_TICKET,
+                        ObjectModel::OBJECT_TYPE_CHILD_TICKET)))
+                ->exclude(array('flags__hasbit' => ThreadEntry::FLAG_HIDDEN))
+                ->order_by(false)->values_flat('id')->limit(1);
+            foreach (Ticket::staffAttachmentTicketSets($staff) as $tickets) {
+                if ($entries->copy()->filter(array('thread__object_id__in' => $tickets))->exists(true))
+                    return true;
             }
+            // All ticket parents were checked. Preserve the separate form,
+            // task and directory permission rules for any remaining parents.
+            $others = ThreadEntry::objects()->filter(array('thread__object_type__in' => array(
+                    ObjectModel::OBJECT_TYPE_TASK, ObjectModel::OBJECT_TYPE_USER,
+                    ObjectModel::OBJECT_TYPE_ORG)))->order_by(false)->values_flat('id');
+            $refs->filter(Q::any(array('type' => 'E', 'object_id__in' => $others)));
             do {
                 // Upgraded tenants can have multiple reference types at the same object ID.
                 $page = $refs->copy();
@@ -162,13 +160,13 @@ class Attachment extends VerySimpleModel {
                         'thread_entry__type', 'thread_entry__thread__object_type',
                         'thread_entry__thread__object_id')
                     ->limit(256)->all();
-                $checked = $ticketIds = array();
+                $checked = array();
                 foreach ($rows as list($afterObjectId, $afterAttachmentId, $type,
                         $flags, $entryType, $ownerType, $ownerId)) {
                     if ($type == 'E') {
                         $ref = static::__hydrate(array('type' => 'E',
                             'object_id' => $afterObjectId, 'file_id' => $fileId));
-                        if ($ref->canDownload($staff, $client))
+                        if ($ref->canDownload($staff, null))
                             return true;
                         continue;
                     }
@@ -177,16 +175,11 @@ class Attachment extends VerySimpleModel {
                     $key = $ownerType.'.'.$ownerId;
                     if ($key === $lastDenied || isset($checked[$key]))
                         continue;
-                    if ($ownerType == ObjectModel::OBJECT_TYPE_TICKET
-                            || $ownerType == ObjectModel::OBJECT_TYPE_CHILD_TICKET)
-                        $ticketIds[] = $ownerId;
-                    elseif (self::canAccessOwner($ownerType, $ownerId, $staff, $client, false))
+                    if (self::canAccessOwner($ownerType, $ownerId, $staff, null, false))
                         return true;
                     $checked[$key] = true;
                     $lastDenied = $key;
                 }
-                if ($ticketIds && Ticket::canAccessAny($ticketIds, $staff, $client))
-                    return true;
                 ModelInstanceManager::$objectCache = $cache;
             } while (count($rows) == 256);
         } catch (InconsistentModelException $e) {

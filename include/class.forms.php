@@ -3927,7 +3927,9 @@ class FileUploadField extends FormField {
         if (!AnonymousUploadLimiter::reserve($file['size']))
             Http::response(429, 'Upload limit reached. Please try again later.');
 
-        if (!($F = AttachmentFile::upload($file)))
+        // A portal preview needs its own detached file until the form is saved.
+        global $thisstaff;
+        if (!($F = AttachmentFile::upload($file, 'T', (bool) $thisstaff)))
             Http::response(500, 'Unable to store file: '. $file['error']);
 
         $id = $F->getId();
@@ -4190,7 +4192,7 @@ class FileUploadField extends FormField {
         $links = array();
         foreach ($this->getAttachments() as $a) {
             $links[] = sprintf('<a class="no-pjax" href="%s"><i class="icon-paperclip icon-flip-horizontal"></i> %s</a>',
-                Format::htmlchars($a->file->getDownloadUrl()),
+                Format::htmlchars($a->file->getDownloadUrl(['id' => $a->getId()])),
                 Format::htmlchars($a->getFilename()));
         }
         return implode('<br/>', $links);
@@ -5334,7 +5336,7 @@ class FileUploadWidget extends Widget {
                 'name' => $att->getFilename(),
                 'type' => $att->file->getType(),
                 'size' => $att->file->getSize(),
-                'download_url' => $att->file->getDownloadUrl(),
+                'download_url' => $att->file->getDownloadUrl(['id' => $att->getId()]),
             );
         }
 
@@ -5615,7 +5617,7 @@ class FreeTextWidget extends Widget {
                 $filename = Format::htmlchars($attach->getFilename());
                 ?>
                 <div class="file">
-                <a href="<?php echo $attach->file->getDownloadUrl(); ?>"
+                <a href="<?php echo $attach->file->getDownloadUrl(['id' => $attach->getId()]); ?>"
                     target="_blank" download="<?php echo $filename; ?>"
                     class="truncate no-pjax">
                     <i class="icon-file"></i>

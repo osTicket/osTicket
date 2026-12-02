@@ -104,7 +104,7 @@ extends VerySimpleModel {
         return $this->response;
     }
     function getResponseWithImages() {
-        return Format::viewableImages($this->getResponse());
+        return Format::viewableImages($this->getResponse(), ['type' => 'C', 'object_id' => $this->getId()]);
     }
 
     function getReply() {
@@ -143,7 +143,7 @@ extends VerySimpleModel {
                         'id' => $file->id,
                         'name' => $file->name,
                         'size' => $file->size,
-                        'download_url' => $file->getDownloadUrl(),
+                        'download_url' => $file->getDownloadUrl(['type' => 'C', 'object_id' => $this->getId()]),
                     );
                 }
                 // strip html

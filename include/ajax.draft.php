@@ -37,11 +37,10 @@ class DraftAjaxAPI extends AjaxController {
             $suffix = substr($draft->getNamespace(), 14);
             $ticketId = $suffix == substr(session_id(), -12)
                 ? 0 : (int) $suffix;
-            $allowedFileIds = Draft::getClientAllowedFileIds($ticketId,
+            $allowedFileIds = Draft::getClientAttachmentReferences($ticketId,
                 $draft);
         }
-        $body = Format::viewableImages($draft->getBody(), array(), false,
-            $allowedFileIds);
+        $body = $draft->getBodyWithImages(false, $allowedFileIds);
 
         header('Content-Type: application/json; charset=UTF-8');
         echo JsonDataEncoder::encode(array(
@@ -153,6 +152,11 @@ class DraftAjaxAPI extends AjaxController {
         if (!($f = AttachmentFile::lookup($id)))
             return Http::response(500, 'Unable to attach image');
 
+        $attachment = $f->getAttachmentReference(['type' => 'D', 'object_id' => $draft->getId()]);
+        if (!$attachment)
+            return Http::response(500, 'Unable to identify uploaded image');
+        $_SESSION[':draftUploads'][$attachment->getId()] = true;
+
         header('Content-Type: application/json; charset=UTF-8');
         echo JsonDataEncoder::encode(array(
             Format::sanitize($f->getName()) => array(
@@ -161,7 +165,7 @@ class DraftAjaxAPI extends AjaxController {
             // Return draft_id to connect the auto draft creation
             'draft_id' => $draft->getId(),
             'url' => $f->getDownloadUrl(
-                ['type' => 'D', 'deposition' => 'inline']),
+                ['id' => $attachment->getId(), 'disposition' => 'inline']),
         )));
     }
 
@@ -402,7 +406,6 @@ class DraftAjaxAPI extends AjaxController {
                 'attachments__object_id__in' => $canned->values_flat('canned_id'),
                 'attachments__inline' => 1,
             ]),
-            'ft' => 'L',
         ]);
 
         if ($thisstaff->isAdmin()) {
@@ -436,21 +439,24 @@ class DraftAjaxAPI extends AjaxController {
         ) {
             $search->add(Q::all([
                 'attachments__thread_entry__thread_id' => $_GET['threadId'],
+                Q::not(['attachments__thread_entry__flags__hasbit' => ThreadEntry::FLAG_HIDDEN]),
                 'attachments__inline' => 1,
             ]));
         }
 
         $images = AttachmentFile::objects()->filter([
-                $search,
+                Q::any([$search, 'ft' => 'L']),
                 'type__startswith' => 'image/',
-            ])->distinct('id');
+            ])->annotate(['picker_attachment' => SqlAggregate::MIN(
+                SqlCase::N()->when($search, new SqlField('attachments__id'))
+            )]);
 
         $files = array();
         foreach ($images as $f) {
             if (!$f->isInlineSafeImage())
                 continue;
 
-            $url = $f->getDownloadUrl();
+            $url = $f->getDownloadUrl(['id' => $f->picker_attachment]);
             $files[] = array(
                 // Don't send special sizing for thread items 'cause they
                 // should be cached already by the client

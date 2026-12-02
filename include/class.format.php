@@ -399,9 +399,29 @@ class Format {
             '<img src="cid:$1', $text);
     }
 
-    static function sanitize($text, $striptags=false, $spec=false) {
+    // Portal drafts can quote two different entries that use the same file.
+    // Keep the verified reference alongside its CID when removing the transient URL.
+    private static function localizeClientImages($html) {
+        return preg_replace_callback('~(<img\b[^>]*?\s)src\s*=\s*(["\'])(.*?)\2~is',
+            function($m) {
+                $url = html_entity_decode($m[3], ENT_QUOTES, 'UTF-8');
+                if (basename((string) parse_url($url, PHP_URL_PATH)) !== 'file.php')
+                    return $m[0];
+                parse_str((string) parse_url($url, PHP_URL_QUERY), $args);
+                $key = $args['key'] ?? null;
+                $cid = '';
+                if (is_string($key) && preg_match('/^[\w.-]{32}$/D', $key)
+                        && !isset($args['id']) && ($file = AttachmentFile::lookup($key))
+                        && ($id = $file->getVerifiedAttachmentId(
+                            $args['signature'] ?? null, $args['expires'] ?? null)))
+                    $cid = 'cid:'.$key.'.'.$id;
+                return $m[1].'src="'.$cid.'"';
+            }, $html);
+    }
+
+    static function sanitize($text, $striptags=false, $spec=false, $clientImages=false) {
         // Localize inline images before sanitizing content
-        $text = self::localizeInlineImages($text);
+        $text = $clientImages ? self::localizeClientImages($text) : self::localizeInlineImages($text);
 
         //balance and neutralize unsafe tags.
         $text = Format::safe_html($text, array('spec' => $spec));
@@ -467,7 +487,7 @@ class Format {
     }
 
     //Format text for display..
-    static function display($text, $inline_images=true, $balance=true) {
+    static function display($text, $inline_images=true, $balance=true, $imageOptions=array()) {
         global $cfg;
 
         // Exclude external images?
@@ -502,7 +522,7 @@ class Format {
         $text = Format::clickableurls($text);
 
         if ($inline_images)
-            return self::viewableImages($text);
+            return self::viewableImages($text, $imageOptions);
 
         return $text;
     }
@@ -619,26 +639,33 @@ class Format {
 
 
     static function viewableImages($html, $options=array(), $format=false,
-            $allowedFileIds=null) {
-        $cids = $images = array();
+            $attachmentReferences=null) {
+        // Sanitizing localizes file URLs back to CIDs. Sign after that step.
+        if ($format || $attachmentReferences !== null)
+            $html = self::sanitize($html, false, false, $attachmentReferences !== null);
         $options +=array(
                 'disposition' => 'inline');
-        $html = preg_replace_callback('/("|&quot;)cid:([\w._-]{32})("|&quot;)/',
-        function($match) use ($options, $images, $allowedFileIds) {
+        $html = preg_replace_callback('/("|&quot;)cid:([\w._-]{32})(?:\.([0-9]+))?("|&quot;)/',
+        function($match) use ($options, $attachmentReferences) {
             if (!($file = AttachmentFile::lookup($match[2])))
                 return $match[0];
 
-            if ($allowedFileIds !== null
-                    && !isset($allowedFileIds[$file->getId()]))
+            if ($attachmentReferences !== null) {
+                $id = Draft::clientImageReference($file->getId(), $match[3] === '' ? null : $match[3], $attachmentReferences);
+                if (!$id)
+                    return '""';
+                $options['id'] = $id;
+            } elseif ($match[3] !== '') {
                 return $match[0];
+            }
 
             if (!$file->isInlineSafeImage())
                 return $match[0];
 
-            return sprintf('"%s" data-cid="%s"',
-                $file->getDownloadUrl($options), $match[2]);
+            $url = $file->getDownloadUrl($options);
+            return $url ? sprintf('"%s" data-cid="%s"', $url, $match[2]) : $match[0];
         }, $html);
-        return $format ? Format::htmlchars($html, true) : $html;
+        return $format ? Format::htmlchars($html) : $html;
     }
 
 

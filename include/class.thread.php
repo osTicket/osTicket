@@ -360,11 +360,6 @@ implements Searchable {
         return ThreadReferral::objects()->filter($targets);
     }
 
-    static function hasStaffReferral($threadIds, Staff $staff) {
-        return self::referralsForStaff($staff)->filter(array('thread_id__in' => $threadIds))
-            ->values_flat('id')->limit(1)->exists(true);
-    }
-
     function isReferred($to=null, $strict=false) {
 
         if (is_null($to) || !$this->referrals)
@@ -991,7 +986,8 @@ implements TemplateVariable {
                         $body .= $f->getData();
             }
             $this->_body = ThreadEntryBody::fromFormattedText($body, $this->format,
-                array('balanced' => $this->hasFlag(self::FLAG_BALANCED))
+                array('balanced' => $this->hasFlag(self::FLAG_BALANCED),
+                    'image_options' => ['type' => 'H', 'object_id' => $this->getId()])
             );
         }
         return $this->_body;
@@ -1316,7 +1312,7 @@ implements TemplateVariable {
         $json = array();
         foreach ($this->attachments as $att) {
             $json[$att->file->getKey()] = array(
-                'download_url' => $att->file->getDownloadUrl(),
+                'download_url' => $att->file->getDownloadUrl(['id' => $att->getId()]),
                 'filename' => $att->getFilename(),
             );
         }
@@ -1336,7 +1332,7 @@ implements TemplateVariable {
 
             $str .= sprintf(
                 '<a class="Icon file no-pjax" href="%s" target="%s">%s</a>%s&nbsp;%s',
-                $att->file->getDownloadUrl(), $target,
+                $att->file->getDownloadUrl(['id' => $att->getId()]), $target,
                 Format::htmlchars($att->file->name), $size, $separator);
         }
 
@@ -1682,7 +1678,12 @@ implements TemplateVariable {
                 $vars['body'] = new TextThreadEntryBody($vars['body']);
         }
 
-        if (!($body = Format::strip_emoticons($vars['body']->getClean())))
+        $webClient = isset($vars['origin'])
+            && !strcasecmp($vars['origin'], 'Web')
+            && $vars['userId'] && !$vars['staffId'];
+        $clean = $webClient && $vars['body'] instanceof HtmlThreadEntryBody
+            ? $vars['body']->getClean(true) : $vars['body']->getClean();
+        if (!($body = Format::strip_emoticons($clean)))
             $body = '-'; //Special tag used to signify empty message as stored.
 
         // Ensure valid external images
@@ -1745,9 +1746,6 @@ implements TemplateVariable {
             $entry->ip_address = $vars['ip_address'];
 
         /************* ATTACHMENTS *****************/
-        $webClient = isset($vars['origin'])
-            && !strcasecmp($vars['origin'], 'Web')
-            && $vars['userId'] && !$vars['staffId'];
         $clientAttachmentsDisabled = $webClient
             && !empty($vars['attachments_disabled']);
         if ($clientAttachmentsDisabled)
@@ -1788,7 +1786,7 @@ implements TemplateVariable {
             $ticket = $thread ? $thread->getObject() : null;
             $draft = isset($vars['draft_id']) && is_numeric($vars['draft_id'])
                 ? Draft::lookup($vars['draft_id']) : null;
-            $allowedFileIds = Draft::getClientAllowedFileIds(
+            $references = Draft::getClientAttachmentReferences(
                 $ticket instanceof Ticket ? $ticket->getId() : 0, $draft);
             // The file-upload widget has already checked these IDs against
             // the current session before passing them to this method.
@@ -1798,6 +1796,7 @@ implements TemplateVariable {
                 elseif (is_array($file) && isset($file['id']))
                     $allowedFileIds[$file['id']] = true;
             }
+            list($body, $allowedFileIds) = Draft::resolveClientImages($body, $references, $allowedFileIds);
         }
 
         $attached_files = array();
@@ -2914,10 +2913,12 @@ class ThreadEntryBody /* extends SplString */ {
         }
     }
 
-    static function clean($text, $format=null) {
+    static function clean($text, $format=null, $clientImages=false) {
         global $cfg;
         $format = $format ?: ($cfg->isRichTextEnabled() ? 'html' : 'text');
         $body = static::fromFormattedText($text, $format);
+        if ($clientImages && $body instanceof HtmlThreadEntryBody)
+            return $body->getClean(true);
         return $body->getClean();
     }
 }
@@ -3012,14 +3013,14 @@ class HtmlThreadEntryBody extends ThreadEntryBody {
         }, $body);
     }
 
-    function getClean() {
+    function getClean($clientImages=false) {
         global $thisclient, $thisstaff;
 
         $clean = ($thisstaff || $thisclient)
                 ? Format::editor_spacing(parent::getClean())
                 : parent::getClean();
 
-        return Format::sanitize($clean);
+        return Format::sanitize($clean, false, false, $clientImages);
     }
 
     function getSearchable() {
@@ -3051,7 +3052,8 @@ class HtmlThreadEntryBody extends ThreadEntryBody {
         case 'pdf':
             return Format::clickableurls(Format::stripExternalImages($body, true));
         default:
-            return Format::display($body, true, !$this->options['balanced']);
+            return Format::display($body, true, !$this->options['balanced'],
+                $this->options['image_options'] ?? []);
         }
     }
 }

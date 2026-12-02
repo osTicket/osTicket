@@ -51,41 +51,64 @@ class Draft extends VerySimpleModel {
         return self::GUEST_OWNER_ID;
     }
 
-    /** Files which a client can reuse in a draft or web ticket message. */
-    static function getClientAllowedFileIds($ticketId=0, $draft=null) {
+    /** References the current portal user may reuse on this ticket or from this draft. */
+    static function getClientAttachmentReferences($ticketId=0, $draft=null) {
         global $thisclient;
 
-        $ids = array();
+        $scope = Q::any(['id' => 0]);
         $ticketId = (int) $ticketId;
-        if ($draft instanceof Draft
+        if ($draft instanceof Draft && !empty($_SESSION[':draftUploads'])
                 && $draft->getStaffId() == self::getCurrentUserId()
-                && in_array($draft->getNamespace(), array(
-                    'ticket.client.' . $ticketId,
-                    'ticket.client.' . substr(session_id(), -12)), true)) {
-            foreach ($draft->attachments as $a)
-                $ids[$a->getFileId()] = true;
+                && in_array($draft->getNamespace(), [
+                    'ticket.client.'.$ticketId,
+                    'ticket.client.'.substr(session_id(), -12)], true)) {
+            $scope->add(Q::all(['type' => 'D', 'object_id' => $draft->getId(),
+                'id__in' => array_keys($_SESSION[':draftUploads'])]));
         }
 
-        if ($ticketId && $thisclient
-                && ($ticket = Ticket::lookup($ticketId))
+        if ($ticketId && $thisclient && ($ticket = Ticket::lookup($ticketId))
                 && $ticket->checkUserAccess($thisclient)) {
-            $res = db_query('SELECT DISTINCT a.file_id FROM '
-                . ATTACHMENT_TABLE . ' a INNER JOIN '
-                . THREAD_ENTRY_TABLE . ' e ON e.id=a.object_id'
-                . ' WHERE a.type=' . db_input('H')
-                . ' AND (e.type IN (' . db_input('M') . ','
-                    . db_input('R') . ') OR e.user_id='
-                    . (int) $thisclient->getId() . ')'
-                . ' AND e.thread_id=' . (int) $ticket->getThreadId());
-            while ($res && ($row = db_fetch_array($res)))
-                $ids[$row['file_id']] = true;
+            $scope->add(Q::all([
+                'type' => 'H', 'thread_entry__thread_id' => $ticket->getThreadId(),
+                Q::not(['thread_entry__flags__hasbit' => ThreadEntry::FLAG_HIDDEN]),
+                Q::not(['thread_entry__type' => 'N']),
+                Q::any(['thread_entry__type__in' => ['M', 'R'],
+                    'thread_entry__user_id' => $thisclient->getId()]),
+            ]));
         }
+        return Attachment::objects()->filter($scope)->order_by(false)->values('id');
+    }
 
-        return $ids;
+    static function clientImageReference($fileId, $id, $references) {
+        $refs = $references->copy()->filter(['file_id' => $fileId]);
+        if ($id !== null)
+            $refs->filter(['id' => $id]);
+        // A bare CID from an old draft can identify its source only if exactly one row qualifies.
+        $rows = $refs->limit($id === null ? 2 : 1)->all();
+        return count($rows) === 1 ? $rows[0]['id'] : null;
+    }
+
+    // Store the reference in a draft. When posting, the new entry gets its own reference.
+    static function resolveClientImages($body, $references, $uploadedFileIds=null) {
+        $allowed = $uploadedFileIds ?: [];
+        $body = Format::mapCidImages($body, function($cid) use ($references, $uploadedFileIds, &$allowed) {
+            if (!preg_match('/^([\w.-]{32})(?:\.([0-9]+))?$/D', $cid, $match))
+                return null;
+            if (!($file = AttachmentFile::lookup($match[1])))
+                return 'src=""';
+            $fileId = $file->getId();
+            $id = $match[2] ?? null;
+            if ($id === null && isset($uploadedFileIds[$fileId]))
+                return null;
+            if (!($id = self::clientImageReference($fileId, $id, $references)))
+                return 'src=""';
+            $allowed[$fileId] = true;
+            return 'src="cid:'.$match[1].($uploadedFileIds === null ? '.'.$id : '').'"';
+        });
+        return [$body, $allowed];
     }
 
     static function getDraftAndDataAttrs($namespace, $id=0, $original='') {
-        $draft_body = null;
         $attrs = array(sprintf('data-draft-namespace="%s"', Format::htmlchars($namespace)));
         $criteria = array(
             'namespace' => $namespace,
@@ -97,20 +120,25 @@ class Draft extends VerySimpleModel {
         }
         if ($draft = static::objects()->filter($criteria)->first()) {
             $attrs[] = sprintf('data-draft-id="%s"', $draft->getId());
-            $draft_body = $draft->getBody();
         }
         $allowedFileIds = null;
         if ($namespace == 'ticket.client') {
             $ticketId = $id == substr(session_id(), -12) ? 0 : (int) $id;
-            $allowedFileIds = static::getClientAllowedFileIds($ticketId,
+            $allowedFileIds = static::getClientAttachmentReferences($ticketId,
                 $draft ?: null);
         }
         $attrs[] = sprintf('data-draft-original="%s"',
             Format::viewableImages($original, [], true, $allowedFileIds));
 
-        return array(Format::viewableImages($draft_body, [], true,
-            $allowedFileIds),
+        return array($draft ? $draft->getBodyWithImages(true, $allowedFileIds) : '',
             implode(' ', $attrs));
+    }
+
+    function getBodyWithImages($format, $allowedFileIds) {
+        // Drafts can also quote existing thread images and preview unsaved uploads.
+        return Format::viewableImages($this->getBody(), [
+            'type' => 'D', 'object_id' => $this->getId(), 'allow_file_only' => true,
+        ], $format, $allowedFileIds);
     }
 
     static function getAttachmentIds($body=false, $allowedFileIds=null) {
@@ -156,13 +184,23 @@ class Draft extends VerySimpleModel {
         }
     }
 
-    function setBody($body) {
+    private function prepareBody($body) {
+        $client = strncasecmp($this->getNamespace(), 'ticket.client.', 14) === 0;
         // Change file.php urls back to content-id's
         $body = Format::sanitize($body, false,
             // Preserve annotation information, if any
-            'img=data-annotations,data-orig-annotated-image-src');
+            'img=data-annotations,data-orig-annotated-image-src', $client);
+        if ($client && strpos($body, 'cid:') !== false) {
+            $suffix = substr($this->getNamespace(), 14);
+            $ticketId = $suffix == substr(session_id(), -12) ? 0 : (int) $suffix;
+            list($body) = self::resolveClientImages($body, self::getClientAttachmentReferences(
+                $ticketId, $this->getId() ? $this : null));
+        }
+        return $body ?: ' ';
+    }
 
-        $this->body = $body ?: ' ';
+    function setBody($body) {
+        $this->body = $this->prepareBody($body);
         $this->updated = SqlFunction::NOW();
         return $this->save();
     }
@@ -191,6 +229,8 @@ class Draft extends VerySimpleModel {
         $vars['created'] = SqlFunction::NOW();
         $vars['staff_id'] = self::getCurrentUserId();
         $draft = new static($vars);
+        if (isset($vars['body']) && strncasecmp($draft->getNamespace(), 'ticket.client.', 14) === 0)
+            $draft->body = $draft->prepareBody($vars['body']);
 
         // Cloned attachments ...
         if (false && $attachments && is_array($attachments))
