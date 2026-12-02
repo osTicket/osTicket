@@ -553,11 +553,11 @@ class Mailer {
         }
 
         // Add in extra attachments, if any from template variables
-        if ($body instanceof \TextWithExtras
-            && ($attachments = $body->getAttachments())) {
-            foreach ($attachments as $a) {
+        if ($body instanceof \TextWithExtras) {
+            foreach ($body->getAttachments() as $a) {
                 $message->addAttachment($a->getFile());
             }
+            $body = (string) $body;
         }
 
         // If the message is not explicitly declared to be a text message,
