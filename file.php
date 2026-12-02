@@ -26,13 +26,11 @@ if (!$_GET['key']
     Http::response(404, __('Unknown or invalid file'));
 }
 
-// Get the object type the file is attached to
-$type = '';
 $attachment = null;
-if ($_GET['id']
-        && ($attachment=$file->attachments->findFirst(array(
-                    'id' => $_GET['id']))))
-    $type = $attachment->type;
+$id = $_GET['id'] ?? null;
+if (is_numeric($id))
+    $attachment = Attachment::lookup(array('id' => $id, 'file_id' => $file->getId()));
+$type = $attachment ? $attachment->type : '';
 
 // Enforce security settings if enabled.
 if ($cfg->isAuthRequiredForFiles()
