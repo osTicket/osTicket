@@ -12,7 +12,7 @@ class TicketAccessToken {
                 || $issuedAt > 0xffffffff)
             return null;
 
-        $role = $user->getId() == $ticket->getOwnerId() ? 'o' : 'c';
+        $role = $user->isOwner() ? 'o' : 'c';
         $prefix = sprintf('%s2x%s%08x', $role,
             Base32::encode(pack('VV', $user->getId(), $ticket->getId())),
             $issuedAt);
