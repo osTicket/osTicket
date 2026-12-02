@@ -824,15 +824,26 @@ class EmailDataParser {
         if (!$attachments)
             return $attachments;
 
-        $field = new FileUploadField(array('configuration' => array(
-            'size' => $cfg->getMaxFileSize(),
-            'extensions' => $cfg->getAllowedFileTypes(),
-        )));
+        $field = null;
+        // Ticket email attachments use the Issue Details field's policy.
+        // The legacy global file-type list is no longer maintained by the
+        // ticket attachment settings.
+        if (class_exists('TicketForm', false)
+                && ($ticketForm = TicketForm::objects()->one())
+                && ($messageField = $ticketForm->getForm()->getField('message')))
+            $field = $messageField->getWidget()->getAttachments();
+        if (!$field)
+            $field = new FileUploadField(array('configuration' => array(
+                'size' => $cfg->getMaxFileSize(),
+                'extensions' => $cfg->getAllowedFileTypes(),
+            )));
+
         $allowed = $field->getConfiguration();
+        $limit = (int) $allowed['size'];
         foreach ($attachments as &$file) {
             // TNEF's declared size is not necessarily the decoded data size.
             $file['size'] = strlen((string) ($file['data'] ?? ''));
-            if ($file['size'] > $cfg->getMaxFileSize())
+            if ($file['size'] > $limit)
                 $reason = __('File size is too large');
             elseif (!$this->isAllowedAttachmentType($file, $field, $allowed))
                 $reason = __('File type is not allowed');
