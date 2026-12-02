@@ -63,7 +63,10 @@ class TicketsAjaxAPI extends AjaxController {
         $hits = $ost->searcher->find($q, $hits, false, ['boolean' => $wildcard]);
 
         $T = array();
-        if (preg_match('/\d{2,}[^*]/', $q, $T)) {
+        // Ticket numbers may have prefixes, but they cannot contain spaces.
+        // Do not treat numbers in an address or postcode as ticket numbers.
+        if (!preg_match('/\s/u', trim($q))
+                && preg_match('/\d{2,}[^*]/', $q, $T)) {
             $hits = $this->lookupByNumber($limit, $visibility, $hits);
         }
         elseif (preg_match('/(.*@.{2,})|(.{2,}@.*)/', $q, $T)) {
