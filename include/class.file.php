@@ -235,11 +235,17 @@ class AttachmentFile extends VerySimpleModel
         exit();
     }
 
+    function getAttachmentReference($criteria=array()) {
+        $refs = Attachment::objects()->filter(array('file_id' => $this->getId()) + $criteria)
+            ->order_by(false)->limit(1);
+        return $refs[0] ?? null;
+    }
+
     function getDownloadUrl($options=array()) {
         // Add attachment ref id if object type is set
         if (isset($options['type'])
                 && !isset($options['id'])
-                && ($a=$this->attachments->findFirst(array(
+                && ($a=$this->getAttachmentReference(array(
                             'type' => $options['type']))))
             $options['id'] = $a->getId();
 
@@ -254,48 +260,50 @@ class AttachmentFile extends VerySimpleModel
                 $options);
     }
 
-    /** Check current access for any thread or saved form parent. */
-    function canDownload($staff, $client, $attachment=null) {
-        // A selected private reference may carry its own filename. Do not
-        // reveal that metadata via a different, accessible reference.
-        if ($attachment && ($attachment->type == 'H'
-                || $attachment->type == 'E'))
-            return (bool) $attachment->canDownload($staff, $client);
+    const DOWNLOAD_PUBLIC = 'public';
+    const DOWNLOAD_PRIVATE = 'private';
+    private const DETACHED_UPLOAD = 'detached';
 
-        $restricted = false;
-        $hasRefs = false;
-        // The URL signature does not bind its optional attachment ID. Check
-        // every private reference, so changing or omitting that ID cannot
-        // bypass a ticket or task access check.
-        foreach ($this->attachments as $ref) {
-            $hasRefs = true;
-            if ($ref->type != 'H' && $ref->type != 'E')
-                continue;
-            $restricted = true;
-            if ($ref->canDownload($staff, $client))
-                return true;
-        }
-        if ($restricted)
+    private function classifyDownload() {
+        // Both probes must see the same set of references. Each can stop at one row.
+        $refs = Attachment::objects()->filter(array('file_id' => $this->getId()))
+            ->order_by(false)->values_flat('id')->limit(1);
+        $privateRefs = $refs->copy()->filter(array('type__in' => array('H', 'E')));
+        $files = static::objects()->filter(array('id' => $this->getId()))
+            ->values('ft')->annotate(array('private_ref' => $privateRefs, 'any_ref' => $refs));
+        $file = $files[0] ?? null;
+        if (!$file)
+            return false;
+        if ($file['private_ref'])
+            return self::DOWNLOAD_PRIVATE;
+        if ($file['ft'] == 'T' && !$file['any_ref'])
+            return self::DETACHED_UPLOAD;
+        return self::DOWNLOAD_PUBLIC;
+    }
+
+    /** Return the authorized download policy, or false if access is denied. */
+    function getDownloadAccess($staff, $client, $attachment=null) {
+        // A selected private reference may carry its own filename.
+        if ($attachment && ($attachment->type == 'H' || $attachment->type == 'E'))
+            return $attachment->canDownload($staff, $client) ? self::DOWNLOAD_PRIVATE : false;
+
+        $access = $this->classifyDownload();
+        if ($access === self::DETACHED_UPLOAD)
+            return isset($_SESSION[':uploadedFiles'][$this->getId()]) ? self::DOWNLOAD_PRIVATE : false;
+        if ($access === self::DOWNLOAD_PRIVATE
+                && ((!$staff && !$client)
+                    || !Attachment::canDownloadFromParents($this->getId(), $staff, $client)))
             return false;
 
-        // A detached ticket upload must not become public simply because its
-        // last parent reference was removed. Before it is attached, the
-        // uploading session may still preview it in the form widget.
-        if (!$hasRefs && $this->ft == 'T')
-            return isset($_SESSION[':uploadedFiles'][$this->getId()]);
+        return $access;
+    }
 
-        return true;
+    function canDownload($staff, $client, $attachment=null) {
+        return $this->getDownloadAccess($staff, $client, $attachment) !== false;
     }
 
     function requiresCurrentAccess() {
-        $hasRefs = false;
-        foreach ($this->attachments as $ref) {
-            $hasRefs = true;
-            if ($ref->type == 'H' || $ref->type == 'E')
-                return true;
-        }
-        // An upload with no parent is only viewable by its uploading session.
-        return $this->ft == 'T' && !$hasRefs;
+        return $this->classifyDownload() !== self::DOWNLOAD_PUBLIC;
     }
 
     // Generates full download URL for external sources.

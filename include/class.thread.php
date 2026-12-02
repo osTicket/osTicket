@@ -340,6 +340,31 @@ implements Searchable {
                     'object_type'   => $type));
     }
 
+    private static function staffReferralCriteria(Staff $staff, $strict=false) {
+        yield array('object_type' => ObjectModel::OBJECT_TYPE_STAFF,
+            'object_id' => $staff->getId());
+        if ($strict)
+            return;
+        if ($depts = $staff->getDepts())
+            yield array('object_type' => ObjectModel::OBJECT_TYPE_DEPT,
+                'object_id__in' => $depts);
+        if ($teams = $staff->getTeams())
+            yield array('object_type' => ObjectModel::OBJECT_TYPE_TEAM,
+                'object_id__in' => $teams);
+    }
+
+    static function referralsForStaff(Staff $staff) {
+        $targets = Q::any(array());
+        foreach (self::staffReferralCriteria($staff) as $criteria)
+            $targets->add(new Q($criteria));
+        return ThreadReferral::objects()->filter($targets);
+    }
+
+    static function hasStaffReferral($threadIds, Staff $staff) {
+        return self::referralsForStaff($staff)->filter(array('thread_id__in' => $threadIds))
+            ->values_flat('id')->limit(1)->exists(true);
+    }
+
     function isReferred($to=null, $strict=false) {
 
         if (is_null($to) || !$this->referrals)
@@ -347,28 +372,10 @@ implements Searchable {
 
         switch (true) {
         case $to instanceof Staff:
-            // Referred to the staff
-            if ($this->getReferral($to->getId(),
-                        ObjectModel::OBJECT_TYPE_STAFF))
-                return true;
-
-            // Strict check only checks the Agent
-            if ($strict)
-                return false;
-
-            // Referred to staff's department
-            if ($this->referrals->findFirst(array(
-                   'object_id__in' => $to->getDepts(),
-                   'object_type'   => ObjectModel::OBJECT_TYPE_DEPT)))
-                return true;
-
-            // Referred to staff's teams
-            if ($to->getTeams() && $this->referrals->findFirst(array(
-                            'object_id__in' => $to->getTeams(),
-                            'object_type'   => ObjectModel::OBJECT_TYPE_TEAM
-                            )))
-                return true;
-
+            foreach (self::staffReferralCriteria($to, $strict) as $criteria) {
+                if ($this->referrals->findFirst($criteria))
+                    return true;
+            }
             return false;
             break;
         case $to instanceof Team:

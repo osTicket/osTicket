@@ -30,9 +30,8 @@ $attachment = null;
 $type = '';
 if (isset($_GET['id'])) {
     if (!ctype_digit((string) $_GET['id'])
-            || !($attachment = Attachment::lookup(array(
-                    'id' => $_GET['id'],
-                    'file_id' => $file->getId()))))
+            || !($attachment = $file->getAttachmentReference(array(
+                    'id' => $_GET['id']))))
         Http::response(404, __('Unknown or invalid file'));
     $type = $attachment->type;
 }
@@ -75,10 +74,11 @@ if ($file->verifySignature($_GET['signature'], $_GET['expires'])) {
     // The signature proves the URL is fresh; it does not prove that the
     // holder can still see the ticket or task containing this file.
     $staff = StaffAuthenticationBackend::getUser();
-    if (!$publicAttachment
-            && !$file->canDownload($staff, $thisclient, $attachment))
+    $access = $publicAttachment ? AttachmentFile::DOWNLOAD_PUBLIC
+        : $file->getDownloadAccess($staff, $thisclient, $attachment);
+    if ($access === false)
         Http::response(403, __('Access Denied'));
-    $private = !$publicAttachment && $file->requiresCurrentAccess();
+    $private = $access === AttachmentFile::DOWNLOAD_PRIVATE;
 
     try {
         if (($s = @$_GET['s']) && $file->isInlineSafeImage())

@@ -399,11 +399,7 @@ implements RestrictedAccess, Threadable, Searchable {
         if ((!$staff instanceof Staff) && !($staff=Staff::lookup($staff)))
             return false;
 
-        // check department access first
-        if (!$staff->canAccessDept($this->getDept())
-                // check assignment
-                && !$this->isAssigned($staff)
-                // check referral
+        if (!$this->hasDepartmentOrAssignmentAccess($staff)
                 && !$this->getThread()->isReferred($staff))
             return false;
 
@@ -418,6 +414,49 @@ implements RestrictedAccess, Threadable, Searchable {
 
         // Check permission based on the effective role
         return $role->hasPerm($perm);
+    }
+
+    private function hasDepartmentOrAssignmentAccess($staff) {
+        return $staff->canAccessDept($this->getDept()) || $this->isAssigned($staff);
+    }
+
+    // Keep direct access and referrals separate so the database can start
+    // with the agent's assignments or referrals on either existence check.
+    static function staffAttachmentTicketSets(Staff $staff) {
+        global $cfg;
+        $assigned = Q::any(array('staff_id' => $staff->getId()));
+        if ($teams = array_filter($staff->getTeams()))
+            $assigned->add(array('team_id__in' => $teams));
+        $direct = Q::any(array(new Q(array('status__state' => 'open', $assigned))));
+        if (!$staff->isAccessLimited() && ($depts = $staff->getDepts())) {
+            $direct->add(array('dept__id__in' => $depts));
+            if ($staff->canAccessDept($cfg->getDefaultDept()))
+                $direct->add(array('dept__id__isnull' => true));
+        }
+        $tickets = static::objects()->filter(array('status__id__isnull' => false))
+            ->order_by(false)->values_flat('ticket_id');
+        yield $tickets->copy()->filter($direct);
+
+        // getThread() prefers the regular thread, including on a child ticket.
+        $referred = Thread::referralsForStaff($staff)->order_by(false)->values_flat('thread_id');
+        yield $tickets->copy()->filter(array('thread__id__in' => $referred));
+        yield $tickets->filter(array('thread__id__isnull' => true,
+            'child_thread__id__in' => $referred->copy()));
+    }
+
+    // Check the ticket owners on one page of shared attachment references.
+    static function canAccessAny($ticketIds, $staff, $client) {
+        $tickets = static::objects()->filter(array('ticket_id__in' => $ticketIds))
+            ->select_related('dept', 'status', 'thread', 'child_thread');
+        $threads = array();
+        foreach ($tickets as $ticket) {
+            if (($staff && $ticket->hasDepartmentOrAssignmentAccess($staff))
+                    || ($client && $ticket->checkUserAccess($client)))
+                return true;
+            if ($staff && ($threadId = $ticket->getThreadId()))
+                $threads[] = $threadId;
+        }
+        return $threads && Thread::hasStaffReferral($threads, $staff);
     }
 
     function checkUserAccess($user) {
