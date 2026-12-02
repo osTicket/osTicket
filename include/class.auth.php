@@ -1,6 +1,7 @@
 <?php
 
 require_once(INCLUDE_DIR.'class.2fa.php');
+require_once(INCLUDE_DIR.'class.login-throttle.php');
 
 interface AuthenticatedUser {
     // Get basic information
@@ -340,8 +341,13 @@ abstract class AuthenticationBackend extends ServiceRegistry {
             try {
                 $result = $bk->authenticate($username, $password);
                 if ($result instanceof AuthenticatedUser
-                        && ($bk->login($result, $bk)))
+                        && ($bk->login($result, $bk))) {
+                    if (is_a(get_called_class(), 'StaffAuthenticationBackend', true))
+                        AuthStrikeBackend::clearAccount('staff', $username);
+                    elseif (is_a(get_called_class(), 'UserAuthenticationBackend', true))
+                        AuthStrikeBackend::clearAccount('user', $username);
                     return $result;
+                }
                 elseif ($result instanceof ClientCreateRequest
                         && $bk instanceof UserAuthenticationBackend)
                     return $result;
@@ -650,6 +656,11 @@ abstract class StaffAuthenticationBackend  extends AuthenticationBackend {
                     $_2fa->getId(), md5($token.$staff->getId()), time());
         }
 
+        // Do not write authentication state to a session ID known before login.
+        if (!$staff->regenerateSession(0))
+            return false;
+        $ost->getCSRF()->rotate();
+
         // Tag the authkey.
         $authkey = $bk->getBkId().':'.$authkey;
         // Now set session crap and lets roll baby!
@@ -850,6 +861,11 @@ abstract class UserAuthenticationBackend  extends AuthenticationBackend {
                 throw new AccessDenied(__('Account is administratively locked'));
         }
 
+        // The old anonymous session must never receive an authenticated key.
+        if (!$user->regenerateSession(0))
+            return false;
+        $ost->getCSRF()->rotate();
+
         // Tag the user and associated ticket in the SESSION
         $this->setAuthKey($user, $bk, $authkey);
         // Set Session Token
@@ -1004,6 +1020,8 @@ class AccessDenied extends Exception {
     }
 }
 
+class AuthStrikeDenied extends AccessDenied {}
+
 /**
  * Simple authentication backend which will lock the login form after a
  * configurable number of attempts
@@ -1011,7 +1029,7 @@ class AccessDenied extends Exception {
 abstract class AuthStrikeBackend extends AuthenticationBackend {
 
     function authenticate($username, $password=null) {
-        return static::authTimeout();
+        return static::authTimeout($username);
     }
 
     function signOn() {
@@ -1047,13 +1065,36 @@ abstract class AuthStrikeBackend extends AuthenticationBackend {
     function audit($result, $credentials) {
 
         //Count failed login attempts as a strike.
-        if ($result instanceof AccessDenied)
+        if ($result instanceof AccessDenied
+            && !($result instanceof AuthStrikeDenied))
             return static::authStrike($credentials);
 
     }
 
     abstract static function authStrike($credentials);
     abstract static function authTimeout();
+
+    /** Persist failures beyond the PHP session, without locking an account
+     * for attempts from an unrelated source. */
+    static function throttle($realm, $username, $timeout, $increment=false) {
+        return ConfigLoginThrottleStore::counts($realm, $username,
+            $timeout, $increment);
+    }
+
+    static function overLimit($counts, $max) {
+        return $counts['account'] > $max
+            || $counts['source'] > max(100, $max * 20);
+    }
+
+    static function clearAccount($realm, $username) {
+        global $ost;
+
+        $cfg = $ost->getConfig();
+        $timeout = $realm === 'staff'
+            ? $cfg->getStaffLoginTimeout()
+            : $cfg->getClientLoginTimeout();
+        ConfigLoginThrottleStore::clearAccount($realm, $username, $timeout);
+    }
 }
 
 /*
@@ -1062,25 +1103,17 @@ abstract class AuthStrikeBackend extends AuthenticationBackend {
 class StaffAuthStrikeBackend extends  AuthStrikeBackend {
     static $id = "authstrike.staff";
 
-    static function authTimeout() {
+    static function authTimeout($username=null) {
         global $ost;
 
         $cfg = $ost->getConfig();
-
-        $authsession = &$_SESSION['_auth']['staff'];
-        if (!isset($authsession['laststrike']))
+        if (!$username)
             return;
-
-        //Veto login due to excessive login attempts.
-        if((time()-$authsession['laststrike'])<$cfg->getStaffLoginTimeout()) {
-            $authsession['laststrike'] = time(); //reset timer.
-            return new AccessDenied(__('Maximum failed login attempts reached'));
-        }
-
-        //Timeout is over.
-        //Reset the counter for next round of attempts after the timeout.
-        $authsession['laststrike']=null;
-        $authsession['strikes']=0;
+        $counts = self::throttle('staff', $username,
+            $cfg->getStaffLoginTimeout());
+        if ($counts === false || self::overLimit($counts,
+                $cfg->getStaffMaxLogins()))
+            return new AuthStrikeDenied(__('Maximum failed login attempts reached'));
     }
 
     static function authstrike($credentials) {
@@ -1088,19 +1121,19 @@ class StaffAuthStrikeBackend extends  AuthStrikeBackend {
 
         $cfg = $ost->getConfig();
 
-        $authsession = &$_SESSION['_auth']['staff'];
-
         $username = $credentials['username'];
-
-        $authsession['strikes']+=1;
-        if($authsession['strikes']>$cfg->getStaffMaxLogins()) {
-            $authsession['laststrike']=time();
+        $counts = self::throttle('staff', $username,
+            $cfg->getStaffLoginTimeout(), true);
+        if ($counts === false)
+            return new AuthStrikeDenied(__('Maximum failed login attempts reached'));
+        $strikes = max($counts['account'], $counts['source']);
+        if (self::overLimit($counts, $cfg->getStaffMaxLogins())) {
             $timeout = $cfg->getStaffLoginTimeout()/60;
             $alert=_S('Excessive login attempts by an agent?')."\n"
                    ._S('Username').": $username\n"
                    ._S('IP').": {$_SERVER['REMOTE_ADDR']}\n"
                    ._S('Time').": ".date('M j, Y, g:i a T')."\n\n"
-                   ._S('Attempts').": {$authsession['strikes']}\n"
+                   ._S('Attempts').": {$strikes}\n"
                    ._S('Timeout').": ".sprintf(_N('%d minute', '%d minutes', $timeout), $timeout)."\n\n";
             $admin_alert = ($cfg->alertONLoginError() == 1) ? TRUE : FALSE;
             $ost->logWarning(sprintf(_S('Excessive login attempts (%s)'),$username),
@@ -1108,17 +1141,17 @@ class StaffAuthStrikeBackend extends  AuthStrikeBackend {
 
               if ($username) {
                 $agent = Staff::lookup($username);
-                $type = array('type' => 'login', 'msg' => sprintf('Excessive login attempts (%s)', $authsession['strikes']));
+                $type = array('type' => 'login', 'msg' => sprintf('Excessive login attempts (%s)', $strikes));
                 Signal::send('person.login', $agent, $type);
               }
 
             return new AccessDenied(__('Forgot your login info? Contact Admin.'));
         //Log every other third failed login attempt as a warning.
-        } elseif($authsession['strikes']%3==0) {
+        } elseif($strikes%3==0) {
             $alert=_S('Username').": {$username}\n"
                     ._S('IP').": {$_SERVER['REMOTE_ADDR']}\n"
                     ._S('Time').": ".date('M j, Y, g:i a T')."\n\n"
-                    ._S('Attempts').": {$authsession['strikes']}";
+                    ._S('Attempts').": {$strikes}";
             $ost->logWarning(sprintf(_S('Failed agent login attempt (%s)'),$username),
                 $alert, false);
         }
@@ -1132,25 +1165,17 @@ StaffAuthenticationBackend::register('StaffAuthStrikeBackend');
 class UserAuthStrikeBackend extends  AuthStrikeBackend {
     static $id = "authstrike.user";
 
-    static function authTimeout() {
+    static function authTimeout($username=null) {
         global $ost;
 
         $cfg = $ost->getConfig();
-
-        $authsession = &$_SESSION['_auth']['user'];
-        if (!$authsession['laststrike'])
+        if (!$username)
             return;
-
-        //Veto login due to excessive login attempts.
-        if ((time()-$authsession['laststrike']) < $cfg->getStaffLoginTimeout()) {
-            $authsession['laststrike'] = time(); //reset timer.
-            return new AccessDenied(__("You've reached maximum failed login attempts allowed."));
-        }
-
-        //Timeout is over.
-        //Reset the counter for next round of attempts after the timeout.
-        $authsession['laststrike']=null;
-        $authsession['strikes']=0;
+        $counts = self::throttle('user', $username,
+            $cfg->getClientLoginTimeout());
+        if ($counts === false || self::overLimit($counts,
+                $cfg->getClientMaxLogins()))
+            return new AuthStrikeDenied(__("You've reached maximum failed login attempts allowed."));
     }
 
     static function authstrike($credentials) {
@@ -1158,19 +1183,19 @@ class UserAuthStrikeBackend extends  AuthStrikeBackend {
 
         $cfg = $ost->getConfig();
 
-        $authsession = &$_SESSION['_auth']['user'];
-
         $username = $credentials['username'];
         $password = $credentials['password'];
-
-        $authsession['strikes']+=1;
-        if($authsession['strikes']>$cfg->getClientMaxLogins()) {
-            $authsession['laststrike'] = time();
+        $counts = self::throttle('user', $username,
+            $cfg->getClientLoginTimeout(), true);
+        if ($counts === false)
+            return new AuthStrikeDenied(__('Access denied'));
+        $strikes = max($counts['account'], $counts['source']);
+        if (self::overLimit($counts, $cfg->getClientMaxLogins())) {
             $alert=_S('Excessive login attempts by a user.')."\n".
                     _S('Username').": {$username}\n".
                     _S('IP').": {$_SERVER['REMOTE_ADDR']}\n".
                     _S('Time').": ".date('M j, Y, g:i a T')."\n\n".
-                    _S('Attempts').": {$authsession['strikes']}";
+                    _S('Attempts').": {$strikes}";
             $admin_alert = ($cfg->alertONLoginError() == 1 ? TRUE : FALSE);
             $ost->logError(_S('Excessive login attempts (user)'), $alert, $admin_alert);
 
@@ -1183,17 +1208,17 @@ class UserAuthStrikeBackend extends  AuthStrikeBackend {
                 $user = User::lookup($id);
 
               if ($user) {
-                $type = array('type' => 'login', 'msg' => sprintf('Excessive login attempts (%s)', $authsession['strikes']));
+                $type = array('type' => 'login', 'msg' => sprintf('Excessive login attempts (%s)', $strikes));
                 Signal::send('person.login', $user, $type);
               }
             }
 
             return new AccessDenied(__('Access denied'));
-        } elseif($authsession['strikes']%3==0) { //Log every third failed login attempt as a warning.
+        } elseif($strikes%3==0) { //Log every third failed login attempt as a warning.
             $alert=_S('Username').": {$username}\n".
                     _S('IP').": {$_SERVER['REMOTE_ADDR']}\n".
                     _S('Time').": ".date('M j, Y, g:i a T')."\n\n".
-                    _S('Attempts').": {$authsession['strikes']}";
+                    _S('Attempts').": {$strikes}";
             $ost->logWarning(_S('Failed login attempt (user)'), $alert, false);
         }
 
@@ -1243,7 +1268,9 @@ class PasswordResetTokenBackend extends StaffAuthenticationBackend {
     function signOn($errors=array()) {
         global $ost;
 
-        if (!isset($_POST['userid']) || !isset($_POST['token']))
+        if (!isset($_POST['userid'], $_POST['token'])
+                || !is_string($_POST['userid'])
+                || !is_string($_POST['token']))
             return false;
         elseif (!($_config = new Config('pwreset')))
             return false;
@@ -1251,6 +1278,8 @@ class PasswordResetTokenBackend extends StaffAuthenticationBackend {
         $staff = StaffSession::lookup($_POST['userid']);
         if (!$staff || !$staff->getId())
             $errors['msg'] = __('Invalid user-id given');
+        elseif (!$ost->getConfig()->allowPasswordReset() && $staff->hasPassword())
+            $errors['msg'] = __('Password resets are disabled');
         elseif (!($id = $_config->get($_POST['token']))
                 || $id != $staff->getId())
             $errors['msg'] = __('Invalid reset token');
@@ -1297,17 +1326,6 @@ class AuthTokenAuthentication extends UserAuthenticationBackend {
             if (($u = TicketUser::lookupByToken($_GET['auth'])))
                 $user = new ClientSession($u);
         }
-        // Support old ticket based tokens.
-        elseif ($_GET['t'] && $_GET['e'] && $_GET['a']) {
-            if (($ticket = Ticket::lookupByNumber($_GET['t'], $_GET['e']))
-                    // Using old ticket auth code algo - hardcoded here because it
-                    // will be removed in ticket class in the upcoming rewrite
-                    && strcasecmp((string) $_GET['a'], md5($ticket->getId()
-                            .  strtolower($_GET['e']) . SECRET_SALT)) === 0
-                    && ($owner = $ticket->getOwner()))
-                $user = new ClientSession($owner);
-        }
-
         return $user;
     }
 
@@ -1514,6 +1532,9 @@ class ClientAcctConfirmationTokenBackend extends UserAuthenticationBackend {
             return false;
         elseif (!($id = $_config->get($_GET['token'])))
             return false;
+        elseif (!($ts = $_config->lastModified($_GET['token']))
+                || ($ost->getConfig()->getPwResetWindow() < (time() - strtotime($ts))))
+            return false;
         elseif (!($acct = ClientAccount::lookup(array('user_id'=>substr($id,1))))
                 || !$acct->getId()
                 || $id != 'c'.$acct->getUserId()
@@ -1572,26 +1593,42 @@ abstract class PasswordPolicy extends ServiceRegistry {
 
     static function cleanSessions($model, $user=null) {
         $criteria = array();
+        $realm = null;
+        $keepCurrent = false;
 
         switch (true) {
             case ($model instanceof Staff):
+                $realm = 'staff';
                 $criteria['user_id'] = $model->getId();
 
-                if ($user && ($model->getId() == $user->getId()))
+                $keepCurrent = $user instanceof StaffSession
+                    && $model->getId() == $user->getId();
+                if ($keepCurrent)
                     array_push($criteria,
                         Q::not(array('session_id' => $user->session->session_id)));
                 break;
             case ($model instanceof User):
+                $realm = 'client';
                 $regexp = '_auth\|.*"user";[a-z]+:[0-9]+:\{[a-z]+:[0-9]+:"id";[a-z]+:'.$model->getId();
                 $criteria['user_id'] = 0;
                 $criteria['session_data__regex'] = $regexp;
 
-                if ($user)
+                $keepCurrent = $user instanceof ClientSession
+                    && $model->getId() == $user->getId();
+                if ($keepCurrent)
                     array_push($criteria,
                         Q::not(array('session_id' => $user->session->session_id)));
                 break;
             default:
                 return false;
+        }
+
+        // Storage backends other than database cannot delete arbitrary PHP
+        // sessions. The account version rejects them on their next request.
+        $version = SessionRevocationVersion::advance($realm, $model->getId());
+        if ($keepCurrent) {
+            $user->session->setRevocationVersion($version);
+            $user->setSessionToken($user->getSessionToken());
         }
 
         return DatabaseSessionRecord::objects()->filter($criteria)->delete();

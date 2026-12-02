@@ -239,14 +239,10 @@ if ($total) {
 <script type="text/javascript">
 $(function() {
     $('input#basic-user-search').typeahead({
+        minLength: 3,
+        delay: 500,
         source: function (typeahead, query) {
-            $.ajax({
-                url: "ajax.php/users/local?q="+query,
-                dataType: 'json',
-                success: function (data) {
-                    typeahead.process(data);
-                }
-            });
+            requestAutocompleteLookup(typeahead, query, 'ajax.php/users/local');
         },
         onselect: function (obj) {
             window.location.href = 'users.php?id='+obj.id;

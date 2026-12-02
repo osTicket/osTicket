@@ -53,15 +53,67 @@ if ($user && $_POST) {
         Http::redirect('tickets.php');
 }
 elseif ($_POST) {
+    if (!isset($_POST['do'])
+            || !in_array($_POST['do'], array('create', 'import'), true))
+        Http::response(403, __('Access denied'));
+
+    $import = null;
+    if (isset($_POST['do']) && $_POST['do'] === 'import') {
+        $import = isset($_SESSION['_client']['registration_import'])
+            ? $_SESSION['_client']['registration_import'] : null;
+        if (!is_array($import)
+                || !isset($import['token'], $import['backend'],
+                    $import['username'], $import['email'], $import['expires'])
+                || !is_string($import['token'])
+                || !is_string($import['backend'])
+                || !is_string($import['username'])
+                || !is_string($import['email'])
+                || !is_int($import['expires'])
+                || $import['expires'] < time()
+                || !Validator::is_email($import['email'])
+                || !isset($_POST['import_token'])
+                || !is_string($_POST['import_token'])
+                || !hash_equals($import['token'], $_POST['import_token'])
+                || !UserAuthenticationBackend::getBackend($import['backend']))
+            Http::response(403, __('Access denied'));
+
+        $_POST['backend'] = $import['backend'];
+        $_POST['username'] = $import['username'];
+    }
+    else {
+        unset($_POST['backend'], $_POST['username'], $_POST['import_token']);
+        unset($_SESSION['_client']['registration_import']);
+    }
+
     $user_form = UserForm::getUserForm()->getForm($_POST);
     if ($thisclient) {
         $user_form->getField('email')->configure('disabled', true);
         $user_form->getField('email')->value = $thisclient->getEmail();
+        // Keep every form alias bound to the guest's ticket identity.
+        foreach ($user_form->getField('email')->getFormNames() as $name)
+            unset($_POST[$name]);
         $_POST['email'] = $thisclient->getEmail();
+    }
+
+    if ($import) {
+        $email = $user_form->getField('email');
+        $addr = $email->getClean();
+        if (!is_string($addr) || strcasecmp($addr, $import['email']))
+            Http::response(403, __('Access denied'));
+
+        // The form accepts hashed, named, and numeric aliases for email.
+        // Use the authenticated identity for every subsequent consumer.
+        foreach ($email->getFormNames() as $name)
+            unset($_POST[$name]);
+        $_POST['email'] = $import['email'];
     }
 
     if (!$user_form->isValid(function($f) { return $f->isVisibleToUsers(); }))
         $errors['err'] = __('Incomplete client information');
+    elseif ($_POST['do'] === 'create') {
+        // The mailbox owner sets the password after confirming the email.
+        $_POST['passwd1'] = $_POST['passwd2'] = '';
+    }
     elseif (!$_POST['backend'] && !$_POST['passwd1'])
         $errors['passwd1'] = __('New password is required');
     elseif (!$_POST['backend'] && $_POST['passwd2'] != $_POST['passwd1'])
@@ -120,6 +172,7 @@ elseif ($_POST) {
                 if (!$bk->supportsInteractiveAuthentication())
                     $acct->set('backend', null);
                 $acct->confirm();
+                unset($_SESSION['_client']['registration_import']);
                 if ($user = $bk->login($cl, $bk))
                     Http::redirect('tickets.php');
             }

@@ -568,7 +568,7 @@ class EmailTemplate {
     }
 
     function getBodyWithImages() {
-        return Format::viewableImages($this->getBody());
+        return Format::viewableImages($this->getBody(), ['type' => 'T', 'object_id' => $this->getId()]);
     }
     function getCodeName() {
         return $this->ht['code_name'];
@@ -618,8 +618,8 @@ class EmailTemplate {
 
         // Inline images (attached to the draft)
         $keepers = Draft::getAttachmentIds($this->getBody());
-        // Just keep the IDs only
-        $keepers = array_map(function($i) { return $i['id']; }, $keepers);
+        // Index by file ID for keepOnlyFileIds()
+        $keepers = array_column($keepers, 'name', 'id');
         $this->attachments->keepOnlyFileIds($keepers, true);
 
         return true;

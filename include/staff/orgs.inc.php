@@ -183,14 +183,10 @@ endif;
 <script type="text/javascript">
 $(function() {
     $('input#basic-org-search').typeahead({
+        minLength: 3,
+        delay: 500,
         source: function (typeahead, query) {
-            $.ajax({
-                url: "ajax.php/orgs/search?q="+query,
-                dataType: 'json',
-                success: function (data) {
-                    typeahead.process(data);
-                }
-            });
+            requestAutocompleteLookup(typeahead, query, 'ajax.php/orgs/search');
         },
         onselect: function (obj) {
             window.location.href = 'orgs.php?id='+obj.id;

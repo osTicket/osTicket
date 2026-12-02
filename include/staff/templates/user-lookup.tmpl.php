@@ -45,7 +45,8 @@ if ($thisstaff->hasPerm(User::PERM_CREATE)) { ?>
 <?php }
 if ($user) { ?>
     <div><strong id="user-name"><?php echo Format::htmlchars($user->getName()->getOriginal()); ?></strong></div>
-    <div>&lt;<span id="user-email"><?php echo $user->getEmail(); ?></span>&gt;</div>
+    <div>&lt;<span id="user-email"><?php echo Format::htmlchars($user->getEmail()); ?></span>&gt;</div>
+<?php if (empty($info['selection_only'])) { ?>
     <?php
     if ($org=$user->getOrganization()) { ?>
     <div><span id="user-org"><?php echo $org->getName(); ?></span></div>
@@ -64,6 +65,7 @@ if ($user) { ?>
 }
 ?>
 </table>
+<?php } ?>
 <?php } ?>
     <div class="clear"></div>
     <hr>
@@ -111,18 +113,12 @@ else { ?>
 </div>
 <script type="text/javascript">
 $(function() {
-    var last_req;
     $('#user-search').typeahead({
+        minLength: 3,
+        delay: 500,
         source: function (typeahead, query) {
-            if (last_req) last_req.abort();
-            last_req = $.ajax({
-                url: "ajax.php/users<?php
-                    echo $info['lookup'] ? "/{$info['lookup']}" : '' ?>?q="+query,
-                dataType: 'json',
-                success: function (data) {
-                    typeahead.process(data);
-                }
-            });
+            requestAutocompleteLookup(typeahead, query, 'ajax.php/users<?php
+                echo $info['lookup'] ? "/{$info['lookup']}" : '' ?>');
         },
         onselect: function (obj) {
             $('#the-lookup-form').load(

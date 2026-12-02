@@ -49,16 +49,16 @@
         if (this.opts.draftObjectId)
             autosave_url += '.' + this.opts.draftObjectId;
         this.opts.autosave = this.autoCreateUrl = autosave_url;
+        this.opts.earlyDraftUpload = autosave_url + '/attach';
+        this.opts.ensureDraft = this.ensureDraft.bind(this);
         this.opts.autosaveDelay = 10000;
         if (this.opts.draftId) {
             this.statusbar.add('draft', __('all changes saved'));
             this._setup(this.opts.draftId);
         }
         else if (this.$textarea.hasClass('draft')) {
-            // Just upload the file. A draft will be created automatically
-            // and will be configured locally in the afterUpateDraft()
             this.opts.clipboardUpload =
-            this.opts.imageUpload = this.autoCreateUrl + '/attach';
+            this.opts.imageUpload = this.opts.earlyDraftUpload;
             this.opts.imageCaption = false;
         }
         this.opts.autosaveData = {
@@ -76,13 +76,39 @@
         this.app.statusbar.remove('draft');
     },
 
-    _setup: function (draft_id) {
+    // The first upload and autosave can start together in the same editor.
+    // Share its create request, then use the numeric draft route for all writes.
+    ensureDraft: function() {
+        if (this.opts.draftId)
+            return $.Deferred().resolve(this.opts.draftId).promise();
+        if (!this.creatingDraft) {
+            var self = this;
+            this.creatingDraft = $.ajax(this.autoCreateUrl, {
+                type: 'POST',
+                dataType: 'json',
+                data: {name: 'body', body: this.app.source.getCode() || ''},
+            }).then(function(data) {
+                if (!data || !data.draft_id)
+                    return $.Deferred().reject().promise();
+                self._setup(data.draft_id);
+                return data.draft_id;
+            });
+            this.creatingDraft.always(function() { self.creatingDraft = null; });
+        }
+        return this.creatingDraft;
+    },
+
+    _setup: function (draft_id, rebind) {
         this.opts.draftId = draft_id;
+        this.$textarea.closest('form').find('input[name="draft_id"]').val(draft_id);
+        this.$textarea.attr('data-draft-id', draft_id);
         this.opts.autosave = 'ajax.php/draft/' + draft_id;
         this.opts.clipboardUpload =
         this.opts.imageUpload =
             'ajax.php/draft/' + draft_id + '/attach';
         this.opts.imageCaption = false;
+        if (rebind)
+            return;
 
         // Add [Delete Draft] button to the toolbar
         if (this.opts.draftDelete) {
@@ -114,7 +140,6 @@
         // the URL to send updates in the future
         if (!this.opts.draftId && data.draft_id) {
             this._setup(data.draft_id);
-            $(this.app.rootElement).attr('data-draft-id', this.opts.draftId);
         }
 
         this.statusbar.add('draft', __('all changes saved'));
@@ -140,7 +165,16 @@
 
     onimage: {
         uploaded: function(image, response) {
-            this.onautosave(null, null, response);
+            var data = response[Object.keys(response)[0]];
+            if (this.opts.draftId && data.draft_id != this.opts.draftId)
+                this._setup(data.draft_id, true);
+            this.onautosave(null, null, data);
+            // Further upload completions should insert after this image.
+            // Redactor otherwise keeps the figure selected for replacement.
+            var $figure = $(image).closest('figure');
+            if ($figure.length && !$figure.next().length)
+                $figure.after('<p><br></p>');
+            this.app.caret.setAfter(image);
         },
         uploadError: function (response) {
             this.displayError(response);
@@ -179,7 +213,6 @@
                 dataType: 'json',
                 success: function() {
                     self.draft_id = self.opts.draftId;
-                    self.opts.autosave = self.autoCreateUrl;
                     self.app.statusbar.add('draft', __('all changes saved'));
                 }
             });
@@ -195,11 +228,12 @@
             type: 'delete',
             success: function() {
                 self.draft_id = self.opts.draftId = undefined;
+                self.$textarea.closest('form').find('input[name="draft_id"]').val('');
                 self.app.statusbar.remove('draft');
                 self.app.source.setCode(self.opts.draftOriginal || '');
                 self.opts.autosave = self.autoCreateUrl;
                 self.opts.clipboardUpload =
-                self.opts.imageUpload = self.autoCreateUrl + '/attach';
+                self.opts.imageUpload = self.opts.earlyDraftUpload;
                 self.opts.imageCaption = false;
                 self.deleteButton.hide();
                 self.saveButton.hide();
@@ -208,6 +242,24 @@
         });
     }
   });
+
+  var stockUpload = $R[$R.env['module']]['upload'];
+  R$.add('module', 'upload', $R.extend(stockUpload.prototype, {
+    _sendData: function(data, files, event) {
+        if (!this.opts.ensureDraft || this.p.url !== this.opts.earlyDraftUpload)
+            return stockUpload.prototype._sendData.call(this, data, files, event);
+
+        // Redactor reuses its upload parameters for the next request.
+        var upload = Object.create(this);
+        upload.p = $.extend({}, this.p);
+        this.opts.ensureDraft().done(function(id) {
+            upload.p.url = 'ajax.php/draft/' + id + '/attach';
+            stockUpload.prototype._sendData.call(upload, data, files, event);
+        }).fail(function() {
+            upload._complete({error: __('Unable to create draft')}, event);
+        });
+    },
+  }));
 
   // Monkey patch the autosave module to include an `autosaveBefore` signal
   // and an delay option to limit calls to the backend.
@@ -231,7 +283,13 @@
     },
     _sendDelayed: function() {
         this.app.broadcast('autosaveSend');
-        this._send.call(this);
+        if (this.opts.ensureDraft && !this.opts.draftId) {
+            var self = this;
+            this.opts.ensureDraft().done(function() { self._send(); }).fail(function() {
+                self.app.broadcast('autosaveError', {error: __('Unable to create draft')});
+            });
+        } else
+            this._send();
     },
   }));
 
@@ -386,7 +444,7 @@ $(function() {
                 'imageCaption': false,
                 'imageManagerJson': 'ajax.php/draft/images/browse',
                 'imagePosition': true,
-                'imageUploadData': {
+                'imageData': {
                     '__CSRFToken__': $("meta[name=csrf_token]").attr("content")
                 },
                 'imageResizable': true,

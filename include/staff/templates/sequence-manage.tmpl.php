@@ -12,13 +12,13 @@ $current_list = array();
 foreach ($sequences as $e) {
     $field = function($field, $name=false) use ($e) { ?>
     <input class="f<?php echo $field; ?>" type="hidden" name="seq[<?php echo $e->id;
-        ?>][<?php echo $name ?: $field; ?>]" value="<?php echo $e->{$field}; ?>"/>
+        ?>][<?php echo $name ?: $field; ?>]" value="<?php echo Format::htmlchars($e->{$field}); ?>"/>
 <?php }; ?>
     <div class="row-item">
         <?php echo $field('name'); echo $field('current', 'next'); echo $field('increment'); echo $field('padding'); ?>
         <input type="hidden" class="fdeleted" name="seq[<?php echo $e->get('id'); ?>][deleted]" value="0"/>
         <i class="icon-sort-by-order"></i>
-        <div style="display:inline-block" class="name"> <?php echo $e->getName(); ?> </div>
+        <div style="display:inline-block" class="name"> <?php echo Format::htmlchars($e->getName()); ?> </div>
         <div class="manage-buttons pull-right">
             <span class="faded"><?php echo __('next'); ?></span>
             <span class="current"><?php echo $e->current(); ?></span>

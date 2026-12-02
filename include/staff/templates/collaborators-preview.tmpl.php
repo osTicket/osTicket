@@ -11,7 +11,7 @@ if (($users=$thread->getCollaborators())) {?>
                     ? $A->getImageTag(20) : sprintf('<i class="icon-%s"></i>',
                         ($user->isActive()? 'comments' :  'comment-alt')),
                 Format::htmlchars($user->getName()),
-                $user->getEmail());
+                Format::htmlchars($user->getEmail()));
     }
 }  else {
     echo "<strong>".__("Thread doesn't have any collaborators.")."</strong>";

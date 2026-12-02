@@ -232,6 +232,20 @@ class TaskModel extends VerySimpleModel {
         return self::$perms;
     }
 
+    static function getStaffVisibility($staff) {
+        // Direct and team assignments retain access across departments and
+        // after a task is closed.
+        $visibility = Q::any(new Q(array('staff_id' => $staff->getId())));
+
+        if (!$staff->showAssignedOnly() && ($depts = $staff->getDepts()))
+            $visibility->add(new Q(array('dept_id__in' => $depts)));
+
+        if (($teams = array_filter($staff->getTeams())))
+            $visibility->add(new Q(array('team_id__in' => $teams)));
+
+        return $visibility;
+    }
+
 }
 
 RolePermission::register(/* @trans */ 'Tasks', TaskModel::getPermissions());
@@ -284,7 +298,6 @@ class Task extends TaskModel implements RestrictedAccess, Threadable {
 
         // Check access based on department or assignment
         if (!$staff->canAccessDept($this->getDept())
-                && $this->isOpen()
                 && $staff->getId() != $this->getStaffId()
                 && !$staff->isTeamMember($this->getTeamId()))
             return false;
@@ -576,6 +589,11 @@ class Task extends TaskModel implements RestrictedAccess, Threadable {
             if ($this->isOpen())
                 return false;
 
+            if ($thisstaff && !$this->checkStaffPerm($thisstaff, self::PERM_CREATE)) {
+                $errors['err'] = __('Permission denied');
+                return false;
+            }
+
             $this->reopen();
             $this->closed = null;
 
@@ -596,6 +614,11 @@ class Task extends TaskModel implements RestrictedAccess, Threadable {
         case 'closed':
             if ($this->isClosed())
                 return false;
+
+            if ($thisstaff && !$this->checkStaffPerm($thisstaff, self::PERM_CLOSE)) {
+                $errors['err'] = __('Permission denied');
+                return false;
+            }
 
             // Check if task is closeable
             $closeable = $this->isCloseable();
@@ -971,6 +994,15 @@ class Task extends TaskModel implements RestrictedAccess, Threadable {
     function postNote($vars, &$errors, $poster='', $alert=true) {
         global $cfg, $thisstaff;
 
+        if ($thisstaff && isset($vars['task:status']) &&
+                (($vars['task:status'] == 'closed' && $this->isOpen()
+                  && !$this->checkStaffPerm($thisstaff, self::PERM_CLOSE))
+                 || ($vars['task:status'] == 'open' && $this->isClosed()
+                  && !$this->checkStaffPerm($thisstaff, self::PERM_CREATE)))) {
+            $errors['task:status'] = __('Permission denied');
+            return null;
+        }
+
         $vars['staffId'] = 0;
         $vars['poster'] = 'SYSTEM';
         if ($poster && is_object($poster)) {
@@ -1003,6 +1035,20 @@ class Task extends TaskModel implements RestrictedAccess, Threadable {
     /* public */
     function postReply($vars, &$errors, $alert = true) {
         global $thisstaff, $cfg;
+
+        if ($thisstaff && !$this->checkStaffPerm($thisstaff, self::PERM_REPLY)) {
+            $errors['err'] = __('Permission denied');
+            return null;
+        }
+
+        if ($thisstaff && isset($vars['task:status']) &&
+                (($vars['task:status'] == 'closed' && $this->isOpen()
+                  && !$this->checkStaffPerm($thisstaff, self::PERM_CLOSE))
+                 || ($vars['task:status'] == 'open' && $this->isClosed()
+                  && !$this->checkStaffPerm($thisstaff, self::PERM_CREATE)))) {
+            $errors['task:status'] = __('Permission denied');
+            return null;
+        }
 
 
         if (!$vars['poster'] && $thisstaff)
@@ -1325,12 +1371,13 @@ class Task extends TaskModel implements RestrictedAccess, Threadable {
         if (!$forms || !$this->checkStaffPerm($thisstaff, Task::PERM_EDIT))
             return false;
 
+        $isEditable = function($f) {
+            return $f->isVisibleToStaff() && $f->isEditableToStaff();
+        };
 
         foreach ($forms as $form) {
             $form->setSource($vars);
-            if (!$form->isValid(function($f) {
-                return $f->isVisibleToStaff() && $f->isEditableToStaff();
-            }, array('mode'=>'edit'))) {
+            if (!$form->isValid($isEditable, array('mode'=>'edit'))) {
                 $errors = array_merge($errors, $form->errors());
             }
         }
@@ -1341,8 +1388,8 @@ class Task extends TaskModel implements RestrictedAccess, Threadable {
         // Update dynamic meta-data
         $changes = array();
         foreach ($forms as $f) {
-            $changes += $f->getChanges();
-            $f->save();
+            $changes += $f->getChanges($isEditable);
+            $f->saveAnswers($isEditable);
         }
 
 
@@ -1371,15 +1418,18 @@ class Task extends TaskModel implements RestrictedAccess, Threadable {
         if (!($field = $form->getField('field')))
             return null;
 
+        if ($field->answer && !$field->isEditableToStaff()) {
+            $errors['field'] = sprintf(__('%s can not be edited'),
+                    __($field->getLabel()));
+            return false;
+        }
+
         if (!($changes = $field->getChanges()))
             $errors['field'] = sprintf(__('%s is already assigned this value'),
                     __($field->getLabel()));
         else {
             if ($field->answer) {
-                if (!$field->isEditableToStaff())
-                    $errors['field'] = sprintf(__('%s can not be edited'),
-                            __($field->getLabel()));
-                elseif (!$field->save(true))
+                if (!$field->save(true))
                     $errors['field'] =  __('Unable to update field');
                 $changes['fields'] = array($field->getId() => $changes);
             } else {
@@ -1461,6 +1511,10 @@ class Task extends TaskModel implements RestrictedAccess, Threadable {
         if (!is_array($vars)
                 || !$thisstaff
                 || !$thisstaff->hasPerm(Task::PERM_CREATE, false))
+            return null;
+
+        if (($deptId = $vars['internal_formdata']['dept_id'])
+                && (!($dept = Dept::lookup($deptId)) || !$dept->isActive()))
             return null;
 
         $task = new static(array(
@@ -1764,6 +1818,14 @@ extends AbstractForm {
                     'id'=>1,
                     'label' => __('Department'),
                     'required' => true,
+                    'configuration' => array(
+                        'showAllDepartments' => true,
+                        'hideDisabled' => true,
+                    ),
+                    'validators' => function($field, $id) {
+                        if ($id && (!($dept = Dept::lookup($id)) || !$dept->isActive()))
+                            $field->addError(__('Select an active department'));
+                    },
                     'layout' => new GridFluidCell(6),
                     )),
                 'assignee' => new AssigneeField(array(

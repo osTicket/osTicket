@@ -4,7 +4,8 @@ if (!defined('OSTSCPINC')
         || !($ticket->checkStaffPerm($thisstaff, Ticket::PERM_EDIT)))
     die('Access Denied');
 
-$info=Format::htmlchars(($errors && $_POST)?$_POST:$ticket->getUpdateInfo(), true);
+$values = ($errors && $_POST) ? $_POST : $ticket->getUpdateInfo();
+$info = Format::htmlchars(array_diff_key($values, ['note' => true]), true);
 if ($_POST)
     // Reformat duedate to the display standard (but don't convert to local
     // timezone)
@@ -42,7 +43,7 @@ if ($_POST)
                 return false;
                 "><i class="icon-user"></i>
             <span id="client-name"><?php echo Format::htmlchars($user->getName()); ?></span>
-            &lt;<span id="client-email"><?php echo $user->getEmail(); ?></span>&gt;
+            &lt;<span id="client-email"><?php echo Format::htmlchars($user->getEmail()); ?></span>&gt;
             </a>
             <a class="inline action-button" style="overflow:inherit" href="#"
                 onclick="javascript:
@@ -167,7 +168,7 @@ if ($_POST)
         <tr>
             <td colspan="2">
                 <textarea class="richtext no-bar" name="note" cols="21"
-                    rows="6" style="width:80%;"><?php echo Format::viewableImages($info['note']);
+                    rows="6" style="width:80%;"><?php echo Format::viewableImages($values['note'] ?? '', [], true);
                     ?></textarea>
             </td>
         </tr>

@@ -28,7 +28,8 @@ if($form && $_REQUEST['a']!='add') {
     $submit_text=__('Add Form');
     $newcount=4;
 }
-$info=Format::htmlchars(($errors && $_POST)?$_POST:$info, true);
+$values = ($errors && $_POST) ? $_POST : $info;
+$info = Format::htmlchars(array_diff_key($values, array_flip(['instructions', 'notes', 'trans'])), true);
 
 ?>
 <form class="manage-form" action="<?php echo $url ?>" method="post" class="save">
@@ -85,7 +86,7 @@ if ($form && count($langs) > 1) { ?>
                 <i class="help-tip icon-question-sign" href="#form_instructions"></i>
                 </div>
             <textarea name="instructions" rows="3" cols="40" class="richtext small"><?php
-                echo Format::viewableImages($info['instructions']); ?></textarea>
+                echo Format::viewableImages($values['instructions'] ?? '', [], true); ?></textarea>
         </div>
 
 <?php if ($langs && $form) {
@@ -97,7 +98,7 @@ if ($form && count($langs) > 1) { ?>
         <div>
             <div class="required"><?php echo __('Title'); ?>:</div>
             <input type="text" name="trans[<?php echo $tag; ?>][title]" size="60"
-                value="<?php echo $info['trans'][$tag]['title']; ?>"/>
+                value="<?php echo Format::htmlchars($values['trans'][$tag]['title'] ?? '', true); ?>"/>
                 <i class="help-tip icon-question-sign" href="#form_title"></i>
         </div>
         <div style="margin-top: 8px"><?php echo __('Instructions'); ?>:
@@ -105,7 +106,7 @@ if ($form && count($langs) > 1) { ?>
             </div>
         <textarea name="trans[<?php echo $tag; ?>][instructions]" cols="21" rows="12"
             style="width:100%" class="richtext small"><?php
-            echo Format::viewableImages($info['trans'][$tag]['instructions']); ?></textarea>
+            echo Format::viewableImages($values['trans'][$tag]['instructions'] ?? '', [], true); ?></textarea>
         </div>
 <?php }
 } ?>
@@ -287,7 +288,7 @@ if ($form && count($langs) > 1) { ?>
         <tr>
             <td colspan="7"><textarea class="richtext no-bar" name="notes"
                 rows="6" cols="80"><?php
-                echo Format::viewableImages($info['notes']); ?></textarea>
+                echo Format::viewableImages($values['notes'] ?? '', [], true); ?></textarea>
             </td>
         </tr>
     </tbody>

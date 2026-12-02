@@ -26,6 +26,11 @@ require_once (INCLUDE_DIR.'class.api.php');
  */
 class AjaxController extends ApiController {
 
+    protected function lookupLimit($default=25) {
+        $limit = isset($_REQUEST['limit']) ? (int) $_REQUEST['limit'] : $default;
+        return $limit > 0 && $limit <= $default ? $limit : $default;
+    }
+
     function staffOnly() {
         global $thisstaff;
 

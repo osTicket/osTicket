@@ -60,6 +60,9 @@ elseif ($_GET['token']) {
     $banner = __('Re-enter your username or email');
     $inc = 'pwreset.login.php';
     $_config = new Config('pwreset');
+    if (!($ts = $_config->lastModified($_GET['token']))
+            || ($ost->getConfig()->getPwResetWindow() < (time() - strtotime($ts))))
+        Http::redirect('index.php');
     if (($id = $_config->get($_GET['token']))
             && ($acct = ClientAccount::lookup(array('user_id'=>substr($id,1))))) {
         if (!$acct->isConfirmed()) {

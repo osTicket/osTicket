@@ -27,8 +27,6 @@ if (session_status() === PHP_SESSION_NONE) {
 $errors=array();
 $msg='';
 
-define('URL',rtrim((Bootstrap::https()?'https':'http').'://'.$_SERVER['HTTP_HOST'].dirname($_SERVER['PHP_SELF']),'setup'));
-
 #define paths
 define('INC_DIR',dirname(__file__).'/inc/'); //local include dir!
 

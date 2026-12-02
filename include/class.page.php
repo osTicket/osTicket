@@ -69,8 +69,12 @@ class Page extends VerySimpleModel {
     function getLocalBody($lang=false) {
         return $this->_getLocal('body', $lang);
     }
+    function getInlineImageOptions() {
+        return ['type' => 'P', 'object_id' => $this->getId()];
+    }
+
     function getBodyWithImages() {
-        return Format::viewableImages($this->getLocalBody(), ['type' => 'P']);
+        return Format::viewableImages($this->getLocalBody(), $this->getInlineImageOptions());
     }
 
     function _getLocal($what, $lang=false) {

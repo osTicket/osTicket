@@ -39,7 +39,7 @@ if(($users=$thread->getCollaborators())) {?>
                         (($U = $user->getUser()) && ($A = $U->getAvatar()))
                             ? $U->getAvatar()->getImageTag(24) : '',
                         Format::htmlchars($user->getName()),
-                        $user->getEmail());
+                        Format::htmlchars($user->getEmail()));
 
             echo sprintf('<td width="10">
                 <input type="hidden" name="del[]" id="d%d" value="">
@@ -94,7 +94,8 @@ if ($_POST && $thread) {
         $(function() {
             $('#t<?php echo $thread->getId(); ?>-recipients').html('<?php echo JsonDataEncoder::encode($recipients); ?>');
             $('#t<?php echo $thread->getId(); ?>-collaborators').html('<?php echo $thread->getNumCollaborators(); ?>');
-            $('#collabselection').html('<?php echo JsonDataEncoder::encode($options); ?>');
+            var options = <?php echo JsonDataEncoder::encode($options); ?>;
+            $('#collabselection').html(options);
             });
     </script>
 <?php

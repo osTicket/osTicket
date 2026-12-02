@@ -20,31 +20,57 @@ define('THIS_DIR', str_replace('\\', '/', Misc::realpath(dirname(__FILE__))) . '
 require_once(INCLUDE_DIR.'mpdf/vendor/autoload.php');
 
 class mPDFWithLocalImages extends Mpdf {
+    // Inline PDF attributes must not instantiate PHP objects.
+    function _getObjAttr($t) {
+        $c = explode("\xbb\xa4\xac", $t, 2);
+        if (!isset($c[1]))
+            return array('type' => '');
+        $c = explode(',', $c[1], 2);
+
+        $sp = array();
+        foreach ($c as $v) {
+            $v = explode('=', $v, 2);
+            if (isset($v[1]))
+                $sp[$v[0]] = trim($v[1], "\xbb\xa4\xac");
+        }
+
+        if (!isset($sp['objattr']))
+            return array('type' => '');
+        $attr = unserialize($sp['objattr'], array('allowed_classes' => false));
+        if (!is_array($attr) || !isset($attr['type'])
+                || !is_string($attr['type']))
+            return array('type' => '');
+
+        $hasObject = false;
+        array_walk_recursive($attr, function($value) use (&$hasObject) {
+            if (is_object($value))
+                $hasObject = true;
+        });
+        return $hasObject ? array('type' => '') : $attr;
+    }
+
     function WriteHtml($html, $sub = 0, $init = true, $close = true) {
         static $filenumber = 1;
         $args = func_get_args();
+        // mPDF processes CSS imports before it can reject unsafe streams.
+        $html = str_ireplace('@import', '@ import', $html);
+        $html = preg_replace('/<(?:base|link)\b[^>]*>/i', '', $html);
+        $this->whitelistStreamWrappers = array();
         $self = $this;
-        $images = $cids = array();
-        // Try and get information for all the files in one query
-        if (preg_match_all('/\bsrc\s*=\s*(["\'])\s*cid:\s*([\w._-]{32})\s*\1/i', $html, $cids)) {
-            foreach (AttachmentFile::objects()
-                ->filter(array('key__in' => $cids[2]))
-                as $file
-            ) {
+        // Remote avatars cannot load under the PDF resource guard.
+        $html = preg_replace('~<img\b[^>]*\bclass="avatar"[^>]*\bsrc="(?:https?:)?//[^"]*"[^>]*>~i', '', $html);
+        $images = array();
+        if ($cids = Format::getInlineImageCids($html)) {
+            foreach (AttachmentFile::objects()->filter(array('key__in' => $cids)) as $file)
                 $images[strtolower($file->getKey())] = $file;
-            }
         }
-        $args[0] = preg_replace_callback('/\bsrc\s*=\s*(["\'])\s*cid:\s*([\w._-]{32})\s*\1/i',
-            function($match) use ($self, $images, &$filenumber) {
-                if (!($file = @$images[strtolower($match[2])]))
-                    return $match[0]; // leave unchanged if not resolvable
-                $key = "__attached_file_".$filenumber++;
-                $self->imageVars[$key] = $file->getData();
-                // Preserve attribute formatting: src="var:..."
-                return 'src='.$match[1].'var:'.$key.$match[1];
-            },
-            $html
-        );
+        $args[0] = Format::mapCidImages($html, function($cid) use ($self, $images, &$filenumber) {
+            if (!isset($images[strtolower($cid)]))
+                return null;
+            $key = "__attached_file_".$filenumber++;
+            $self->imageVars[$key] = $images[strtolower($cid)]->getData();
+            return 'src="var:'.$key.'"';
+        });
         // unregister phar stream to mitigate vulnerability in mpdf library
        @stream_wrapper_unregister('phar');
        @stream_wrapper_unregister('php');

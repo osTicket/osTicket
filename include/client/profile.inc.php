@@ -1,4 +1,5 @@
 <h1><?php echo __('Manage Your Profile Information'); ?></h1>
+<?php require_once INCLUDE_DIR.'class.emailchange.php'; ?>
 <p><?php echo __(
 'Use the forms below to update the information we have on file for your account'
 ); ?>
@@ -8,6 +9,9 @@
 <table width="800" class="padded">
 <?php
 foreach ($user->getForms() as $f) {
+    if ($f->getDynamicForm()->get('type') == 'U'
+            && ($email = $f->getField('email')))
+        $email->configure('disabled', true);
     $f->render(['staff' => false]);
 }
 if ($acct = $thisclient->getAccount()) {
@@ -98,3 +102,12 @@ $selected = ($info['lang'] == $l['code']) ? 'selected="selected"' : ''; ?>
         window.location.href='index.php';"/>
 </p>
 </form>
+<?php if (ClientEmailChange::canRequest($user)) {
+    if ($pending = ClientEmailChange::pending($user)) { ?>
+<p><?php echo __('Pending email change to'); ?>
+    <strong><?php echo Format::htmlchars($pending['address']); ?></strong>.
+    <?php echo __('Check that inbox for the confirmation link. Your current email remains active until confirmation.'); ?>
+</p>
+<?php } ?>
+<p><a href="email-change.php"><?php echo __('Change email address'); ?></a></p>
+<?php } ?>

@@ -58,12 +58,13 @@ if ($_POST && is_object($ticket) && $ticket->getId()) {
             }
         }
         if (!$errors) {
+            $isEditable = function ($f) {
+                return $f->isVisibleToUsers()
+                    && $f->isEditableToUsers();
+            };
             foreach ($forms as $form) {
-                $changes += $form->getChanges();
-                $form->saveAnswers(function ($f) {
-                        return $f->isVisibleToUsers()
-                         && $f->isEditableToUsers(); });
-
+                $changes += $form->getChanges($isEditable);
+                $form->saveAnswers($isEditable);
             }
             if ($changes) {
               $user = User::lookup($thisclient->getId());
@@ -76,7 +77,7 @@ if ($_POST && is_object($ticket) && $ticket->getId()) {
         if(!$ticket->checkUserAccess($thisclient)) //double check perm again!
             $errors['err']=__('Access Denied. Possibly invalid ticket ID');
 
-        $_POST['message'] = ThreadEntryBody::clean($_POST[$messageField->getFormName()]);
+        $_POST['message'] = ThreadEntryBody::clean($_POST[$messageField->getFormName()], null, true);
         if (!$_POST['message'])
             $errors['message'] = __('Message required');
 
@@ -87,7 +88,10 @@ if ($_POST && is_object($ticket) && $ticket->getId()) {
                     'poster' => (string) $thisclient->getName(),
                     'message' => $_POST['message']
                     );
-            $vars['files'] = $attachments->getFiles();
+            if ($messageField->isAttachmentsEnabled())
+                $vars['files'] = $attachments->getFiles();
+            else
+                $vars['attachments_disabled'] = true;
             if (isset($_POST['draft_id']))
                 $vars['draft_id'] = $_POST['draft_id'];
 

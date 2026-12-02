@@ -137,10 +137,37 @@ $pageNav->setURL('tickets.php', $args);
     ?>
   </div>
     <form action="tickets.php" method="get" onsubmit="javascript:
-  $.pjax({
-    url:$(this).attr('action') + '?' + $(this).serialize(),
+  var form = $(this), pending = form.data('searchRequest');
+  if (pending && pending.readyState !== 4) return false;
+  cancelTicketLookup(this);
+  var container = $('#pjax-container'), request;
+  var searchError = function(event, xhr, status) {
+    if (xhr !== request) return;
+    event.preventDefault();
+    if (status !== 'abort')
+      $.sysAlert(__('Search failed'), __('Please try again.'));
+  };
+  container.on('pjax:error.searchForm', searchError);
+  request = $.pjax({
+    url:form.attr('action') + '?' + form.serialize(),
     container:'#pjax-container',
-    timeout: 2000
+    timeout: 0
+  });
+  if (!request || !request.always) {
+    container.off('pjax:error.searchForm', searchError);
+    return false;
+  }
+  form.data('searchRequest', request);
+  var slowNotice = setTimeout(function() {
+    if (form.data('searchRequest') === request)
+      form.find('.search-status').show();
+  }, 10000);
+  request.always(function() {
+    clearTimeout(slowNotice);
+    form.find('.search-status').hide();
+    container.off('pjax:error.searchForm', searchError);
+    if (form.data('searchRequest') === request)
+      form.removeData('searchRequest');
   });
 return false;">
     <input type="hidden" name="a" value="search">
@@ -152,6 +179,8 @@ return false;">
       <button type="submit" class="attached button"><i class="icon-search"></i>
       </button>
     </div>
+    <span class="search-status faded" role="status" aria-live="polite"
+      style="display:none"><?php echo __('Search is still running. Please wait.'); ?></span>
     <a href="#" onclick="javascript:
         $.dialog('ajax.php/tickets/search', 201);"
         >[<?php echo __('advanced'); ?>]</a>

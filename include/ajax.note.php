@@ -6,6 +6,19 @@ require_once(INCLUDE_DIR.'class.note.php');
 
 class NoteAjaxAPI extends AjaxController {
 
+    private function canEditProfileNote($ext_id) {
+        global $thisstaff;
+
+        switch (substr($ext_id, 0, 1)) {
+        case 'U':
+            return $thisstaff->hasPerm(User::PERM_EDIT);
+        case 'O':
+            return $thisstaff->hasPerm(Organization::PERM_EDIT);
+        default:
+            return $thisstaff->isAdmin();
+        }
+    }
+
     function getNote($id) {
         global $thisstaff;
 
@@ -30,6 +43,8 @@ class NoteAjaxAPI extends AjaxController {
         elseif (($note->staff_id !== $thisstaff->getId())
                 && !$thisstaff->isAdmin())
             Http::response(403, "Access Denied");
+        elseif (!$this->canEditProfileNote($note->ext_id))
+            Http::response(403, "Permission Denied");
         elseif (!isset($_POST['note']) || !$_POST['note'])
             Http::response(422, "Send `note` parameter");
 
@@ -50,6 +65,8 @@ class NoteAjaxAPI extends AjaxController {
         elseif (($note->staff_id !== $thisstaff->getId())
                 && !$thisstaff->isAdmin())
             Http::response(403, "Access Denied");
+        elseif (!$this->canEditProfileNote($note->ext_id))
+            Http::response(403, "Permission Denied");
         elseif (!$note->delete())
             Http::response(500, "Unable to remove note");
 
@@ -61,9 +78,14 @@ class NoteAjaxAPI extends AjaxController {
 
         if (!$thisstaff)
             Http::response(403, "Login required");
-        elseif (!in_array(substr($ext_id, 0, 1), ['O', 'U'])
-                && !$thisstaff->isAdmin())
-            Http::response(403, "Access Denied");
+        elseif (!$this->canEditProfileNote($ext_id))
+            Http::response(403, "Permission Denied");
+        elseif (substr($ext_id, 0, 1) === 'U'
+                && !User::lookup(substr($ext_id, 1)))
+            Http::response(404, "Unknown user");
+        elseif (substr($ext_id, 0, 1) === 'O'
+                && !Organization::lookup(substr($ext_id, 1)))
+            Http::response(404, "Unknown organization");
         elseif (!isset($_POST['note']) || !$_POST['note'])
             Http::response(422, "Send `note` parameter");
 

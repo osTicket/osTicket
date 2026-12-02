@@ -26,8 +26,10 @@ class TasksAjaxAPI extends AjaxController {
     function lookup() {
         global $thisstaff;
 
-        $limit = isset($_REQUEST['limit']) ? (int) $_REQUEST['limit']:25;
+        $limit = $this->lookupLimit();
         $tasks = array();
+        if (!isset($_REQUEST['q']) || $_REQUEST['q'] === '')
+            return $this->json_encode($tasks);
 
         $visibility = Q::any(array(
             'staff_id' => $thisstaff->getId(),
@@ -91,9 +93,15 @@ class TasksAjaxAPI extends AjaxController {
     function add($tid=0, $vars=array()) {
         global $thisstaff;
 
+        if (!$thisstaff || !$thisstaff->hasPerm(Task::PERM_CREATE, false))
+            Http::response(403, 'Permission denied');
+
         if ($tid) {
+            if (!($originalTask = Task::lookup($tid))
+                    || !$originalTask->checkStaffPerm($thisstaff))
+                Http::response(404, __('No such task'));
+
             $vars = array_merge($_SESSION[':form-data'], $vars);
-            $originalTask = Task::lookup($tid);
         }
         else
           unset($_SESSION[':form-data']);
@@ -114,6 +122,7 @@ class TasksAjaxAPI extends AjaxController {
 
             if ($isvalid) {
                 $vars = $_POST;
+                unset($vars['attachments'], $vars['files']);
                 $vars['default_formdata'] = $form->getClean();
                 $vars['internal_formdata'] = $iform->getClean();
                 $desc = $form->getField('description');
@@ -181,9 +190,8 @@ class TasksAjaxAPI extends AjaxController {
     function preview($tid) {
         global $thisstaff;
 
-        // No perm. check -- preview allowed for staff
-        // XXX: perhaps force preview via parent object?
-        if(!$thisstaff || !($task=Task::lookup($tid)))
+        if(!$thisstaff || !($task=Task::lookup($tid))
+                || !$task->checkStaffPerm($thisstaff))
             Http::response(404, __('No such task'));
 
         include STAFFINC_DIR . 'templates/task-preview.tmpl.php';
@@ -905,9 +913,9 @@ class TasksAjaxAPI extends AjaxController {
             switch ($_POST['a']) {
             case 'postnote':
                 $vars = $_POST;
+                unset($vars['attachments'], $vars['files']);
                 $attachments = $note_form->getField('attachments')->getFiles();
-                $vars['files'] = array_merge(
-                    $vars['files'] ?: array(), $attachments);
+                $vars['files'] = $attachments;
                 if(($note=$task->postNote($vars, $errors, $thisstaff))) {
                     $msg=__('Note posted successfully');
                     // Clear attachment list

@@ -47,7 +47,7 @@ if ($info['error']) {
                 <td width="180">
                     <?php echo __('Email'); ?>:
                 </td>
-                <td> <?php echo $user->getEmail(); ?> </td>
+                <td> <?php echo Format::htmlchars($user->getEmail()); ?> </td>
             </tr>
             <tr>
                 <td width="180">
@@ -95,7 +95,7 @@ if ($info['error']) {
                         echo __("Login via email"); ?>"
                     data-content="<?php echo sprintf('%s: %s',
                         __('Users can always sign in with their email address'),
-                        $user->getEmail()); ?>"></i>
+                        Format::htmlchars($user->getEmail())); ?>"></i>
                     <div class="error"><?php echo $errors['username']; ?></div>
                 </td>
             </tr>

@@ -2,7 +2,7 @@
 $states = array('created', 'closed', 'reopened', 'edited', 'collab', 'merged');
 $event_ids = array();
 foreach ($states as $state) {
-    $eid = Event::getIdByName($state);
+    $eid = ThreadEventType::getIdByName($state);
     $event_ids[] = $eid;
 }
 $events = $events

@@ -6,10 +6,34 @@ if (!isset($info['timezone']))
     );
 if (isset($user) && $user instanceof ClientCreateRequest) {
     $bk = $user->getBackend();
-    $info = array_merge($info, array(
-        'backend' => $bk->getBkId(),
-        'username' => $user->getUsername(),
-    ));
+    $uinfo = $user->getInfo();
+    if (isset($uinfo['email']) && is_string($uinfo['email'])
+            && Validator::is_email($uinfo['email'])) {
+        if (!isset($_SESSION['_client']) || !is_array($_SESSION['_client']))
+            $_SESSION['_client'] = array();
+
+        $import = array(
+            'token' => Misc::randCode(48),
+            'backend' => $bk->getBkId(),
+            'username' => $user->getUsername(),
+            'email' => $uinfo['email'],
+            'expires' => time() + 900,
+        );
+        $_SESSION['_client']['registration_import'] = $import;
+
+        $info = array_merge($info, array(
+            'backend' => $import['backend'],
+            'username' => $import['username'],
+            'import_token' => $import['token'],
+        ));
+    }
+    else {
+        // Without a provider email, use normal email-verified registration.
+        unset($_SESSION['_client']['registration_import']);
+        unset($_POST['backend'], $_POST['username'], $_POST['import_token']);
+        $info['backend'] = null;
+        unset($info['username'], $info['import_token']);
+    }
 }
 $info = Format::htmlchars(($errors && $_POST)?$_POST:$info);
 
@@ -21,8 +45,7 @@ $info = Format::htmlchars(($errors && $_POST)?$_POST:$info);
 </p>
 <form action="account.php" method="post">
   <?php csrf_token(); ?>
-  <input type="hidden" name="do" value="<?php echo Format::htmlchars($_REQUEST['do']
-    ?: ($info['backend'] ? 'import' :'create')); ?>" />
+  <input type="hidden" name="do" value="<?php echo $info['backend'] ? 'import' : 'create'; ?>" />
 <table width="800" class="padded">
 <tbody>
 <?php
@@ -60,6 +83,7 @@ $info = Format::htmlchars(($errors && $_POST)?$_POST:$info);
     <td>
         <input type="hidden" name="backend" value="<?php echo $info['backend']; ?>"/>
         <input type="hidden" name="username" value="<?php echo $info['username']; ?>"/>
+        <input type="hidden" name="import_token" value="<?php echo $info['import_token']; ?>"/>
 <?php foreach (UserAuthenticationBackend::allRegistered() as $bk) {
     if ($bk->getBkId() == $info['backend']) {
         echo $bk->getName();
@@ -70,21 +94,8 @@ $info = Format::htmlchars(($errors && $_POST)?$_POST:$info);
 </tr>
 <?php } else { ?>
 <tr>
-    <td width="180">
-        <?php echo __('Create a Password'); ?>:
-    </td>
-    <td>
-        <input type="password" size="18" name="passwd1" maxlength="128" value="<?php echo $info['passwd1']; ?>">
-        &nbsp;<span class="error">&nbsp;<?php echo $errors['passwd1']; ?></span>
-    </td>
-</tr>
-<tr>
-    <td width="180">
-        <?php echo __('Confirm New Password'); ?>:
-    </td>
-    <td>
-        <input type="password" size="18" name="passwd2" maxlength="128" value="<?php echo $info['passwd2']; ?>">
-        &nbsp;<span class="error">&nbsp;<?php echo $errors['passwd2']; ?></span>
+    <td colspan="2">
+        <?php echo __('Confirm your email address to set your password.'); ?>
     </td>
 </tr>
 <?php } ?>

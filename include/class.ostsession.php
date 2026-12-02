@@ -203,16 +203,31 @@ class osTicketSession {
         // TODO: use session_create_id() instead of session_regenerate_id -
         // but PHP (even 8) is still bugy and inconsistent when it comes to
         // using SessionIdInterface::create_sid depening on session settings.
-        session_regenerate_id(false);
-        // get a new session id and force commit
-        // Expire old session now + ttl
-        session_write_close();
+        $backend = self::registered_backend();
+        // PHP's system handler can only delete the old ID while the session
+        // is active; its destroy() method fails after session_write_close().
+        $destroyOldOnRotate = $ttl === 0
+            && $backend instanceof osTicket\Session\SystemSessionHandler;
+        if ($backend instanceof osTicket\Session\AbstractSessionHandler)
+            $backend->setRegenerating(true);
+        try {
+            if (!session_regenerate_id($destroyOldOnRotate))
+                return false;
+            // Persist the rotated ID even when login occurs in an API callback.
+            if (!session_write_close())
+                return false;
+        } finally {
+            if ($backend instanceof osTicket\Session\AbstractSessionHandler)
+                $backend->setRegenerating(false);
+        }
         // Expire old session now + ttl
         // ::expire() is not a standard session routine so we have to commit
         // the current "new" session first
-        self::expire($old, $ttl);
+        if (!$destroyOldOnRotate)
+            self::expire($old, $ttl);
         // Restart the new session
-        session_start();
+        if (!session_start())
+            return false;
         // Return the new session id
         return session_id();
     }
@@ -229,6 +244,9 @@ class osTicketSession {
         // we destroy session now!
         if (!($backend=self::registered_backend()))
             return false;
+
+        if (!method_exists($backend, 'expire'))
+            return $ttl === 0 && (bool) $backend->destroy($id);
 
         // Expire session soonish (now() + $ttl) - end is near mb!
         return (bool) $backend->expire($id, $ttl);
@@ -423,7 +441,11 @@ class DatabaseSessionRecord extends VerySimpleModel
         }
         catch (DoesNotExist $e) {
             // We're auto-creating model (unsaved) when one doesn't exist?
-            $record = ($autocreate && ctype_alnum($id)) ? self::create($id) : null;
+            // PHP's six-bit session IDs can also contain commas and hyphens.
+            if ($autocreate && is_string($id) && preg_match('/\A[A-Za-z0-9,-]+\z/', $id))
+                $record = self::create($id);
+            else
+                $record = null;
         }
         catch (OrmException | Exception $ex) {
             // This could happen if more than one record exits in the

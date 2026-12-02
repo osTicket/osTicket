@@ -12,8 +12,6 @@ if($page && $_REQUEST['a']!='add'){
     $action='update';
     $submit_text=__('Save Changes');
     $info=$page->getHashtable();
-    $info['body'] = $page->getBody();
-    $info['notes'] = $info['notes'];
     $trans['name'] = $page->getTranslateTag('name');
     $slug = Format::slugify($info['name']);
     $qs += array('id' => $page->getId());
@@ -23,7 +21,7 @@ if($page && $_REQUEST['a']!='add'){
         foreach ($translations as $t) {
             if (strcasecmp($t->lang, $tag) === 0) {
                 $C = $t->getComplex();
-                $info['trans'][$tag] = $C['body'];
+                $info['trans'][$tag]['body'] = $C['body'];
                 break;
             }
         }
@@ -35,7 +33,9 @@ if($page && $_REQUEST['a']!='add'){
     $info['isactive']=isset($info['isactive'])?$info['isactive']:0;
     $qs += array('a' => $_REQUEST['a']);
 }
-$info=Format::htmlchars(($errors && $_POST)?$_POST:$info, true);
+$imageOptions = $page ? $page->getInlineImageOptions() : [];
+$values = ($errors && $_POST) ? $_POST : $info;
+$info = Format::htmlchars(array_diff_key($values, array_flip(['body', 'trans', 'notes'])), true);
 ?>
 <form action="pages.php?<?php echo Http::build_query($qs); ?>" method="post" class="save">
  <?php csrf_token(); ?>
@@ -149,8 +149,8 @@ else
           data-width="<?php echo $width; ?>"
 <?php
     if (!$info['type'] || $info['type'] == 'thank-you') echo 'data-root-context="thank-you"';
-    list($draft, $attrs) = Draft::getDraftAndDataAttrs('page', $info['id'], $info['body']);
-    echo $attrs; ?>><?php echo $draft ?: Format::viewableImages($info['body']); ?></textarea>
+    list($draft, $attrs) = Draft::getDraftAndDataAttrs('page', $info['id'], $values['body'] ?? '', $imageOptions);
+    echo $attrs; ?>><?php echo $draft ?: Format::viewableImages($values['body'] ?? '', $imageOptions, true); ?></textarea>
       </div>
 
 <?php if ($langs && $page) {
@@ -163,8 +163,8 @@ else
 <?php if ($info['type'] == 'thank-you') echo 'data-root-context="thank-you"'; ?>
           style="width:100%" class="richtext draft" data-width="<?php echo $width; ?>"
 <?php
-    list($draft, $attrs) = Draft::getDraftAndDataAttrs('page', $info['id'].'.'.$tag, $info['trans'][$tag]);
-    echo $attrs; ?>><?php echo $draft ?: Format::viewableImages($info['trans'][$tag]); ?></textarea>
+    list($draft, $attrs) = Draft::getDraftAndDataAttrs('page', $info['id'].'.'.$tag, $values['trans'][$tag]['body'] ?? '', $imageOptions);
+    echo $attrs; ?>><?php echo $draft ?: Format::viewableImages($values['trans'][$tag]['body'] ?? '', $imageOptions, true); ?></textarea>
       </div>
 <?php }
 } ?>
@@ -184,7 +184,7 @@ else
     <em><strong><?php echo __('Internal Notes'); ?></strong>:
       <?php echo __("Be liberal, they're internal"); ?></em>
     <textarea class="richtext no-bar" name="notes" cols="21"
-      rows="8" style="width: 80%;"><?php echo Format::viewableImages($info['notes']); ?></textarea>
+      rows="8" style="width: 80%;"><?php echo Format::viewableImages($values['notes'] ?? '', [], true); ?></textarea>
   </div>
 </div>
 

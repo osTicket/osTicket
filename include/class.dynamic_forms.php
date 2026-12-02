@@ -1255,11 +1255,12 @@ class DynamicFormEntry extends VerySimpleModel {
         return $this->getForm()->render($options);
     }
 
-    function getChanges() {
+    function getChanges($isEditable=null) {
         $fields = array();
         foreach ($this->getAnswers() as $a) {
             $field = $a->getField();
-            if (!$field->hasData() || $field->isPresentationOnly())
+            if (!$field->hasData() || $field->isPresentationOnly()
+                    || ($isEditable && !$isEditable($field)))
                 continue;
             $changes = $field->getChanges();
             if (!$changes)

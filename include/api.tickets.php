@@ -87,6 +87,13 @@ class TicketApiController extends ApiController {
         //Validate attachments: Do error checking... soft fail - set the error and pass on the request.
         if (isset($data['attachments']) && is_array($data['attachments'])) {
             foreach($data['attachments'] as &$file) {
+                // API clients supply content, not internal storage metadata or
+                // callbacks. Preserve server-created email attachment callbacks.
+                if (in_array(strtolower($format), array('xml', 'json')))
+                    $file = array_intersect_key($file, array_flip(array(
+                        'name', 'type', 'data', 'encoding'
+                    )));
+
                 if ($file['encoding'] && !strcasecmp($file['encoding'], 'base64')) {
                     if(!($file['data'] = base64_decode($file['data'], true)))
                         $file['error'] = sprintf(__('%s: Poorly encoded base64 data'),
@@ -144,6 +151,11 @@ class TicketApiController extends ApiController {
         // Assign default value to source if not defined, or defined as NULL
         $data['source'] ??= $source;
 
+        // An API key can create a ticket, but cannot authorize posting a
+        // staff canned reply or reuse an existing server-side file ID.
+        if (!strcasecmp($source, 'API'))
+            unset($data['cannedResponseId'], $data['files']);
+
         // Create the ticket with the data (attempt to anyway)
         $errors = array();
         if (($ticket = Ticket::create($data, $errors, $data['source'],
@@ -190,6 +202,22 @@ class TicketApiController extends ApiController {
         }
 
         $data = array_merge($defaults, $data);
+        // A matched reply returns before ticket-creation filters run. Apply
+        // the sender banlist here so it covers both replies and new tickets.
+        if (!empty($data['email']) && Banlist::isBanned($data['email'])) {
+            $error = sprintf(_S('Email from banned address denied: %s'),
+                $data['email']);
+            if (!empty($data['mid'])) {
+                $entry = new ThreadEntry();
+                $entry->logEmailHeaders(0, $data['mid']);
+            }
+            if ($this->isCli()) {
+                $this->onError(403, $error, _S('Ticket denied'), true);
+                throw new TicketDenied($error);
+            }
+            return $this->exerr(403, $error);
+        }
+
         $seen = false;
         if (($entry = ThreadEntry::lookupByEmailHeaders($data, $seen))
             && ($message = $entry->postEmail($data))

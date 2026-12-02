@@ -214,6 +214,8 @@
     handleError: function(err, file, i, status) {
       var message = $.fn.filedropbox.messages[err],
           filenode = this.findNode(file);
+      if (status == 429)
+        message = __('Upload limit reached. Please try again later.');
       if (file instanceof File) {
         message = '<b>' + file.name + '</b><br/>' + message + '<br/>' + status;
       }

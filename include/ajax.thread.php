@@ -84,7 +84,8 @@ class ThreadAjaxAPI extends AjaxController {
         if (!($thread=Thread::lookup($tid))
                 || !($object=$thread->getObject())
                 || !is_subclass_of($object, 'Threadable')
-                || !$object->checkStaffPerm($thisstaff))
+                || !$object->checkStaffPerm($thisstaff,
+                    $object instanceof Ticket ? Ticket::PERM_EDIT : Task::PERM_EDIT))
             Http::response(404, __('No such thread'));
 
         $user = $uid? User::lookup($uid) : null;
@@ -125,6 +126,8 @@ class ThreadAjaxAPI extends AjaxController {
                 || !$object->checkStaffPerm($thisstaff))
             Http::response(405, 'No such thread');
 
+        if (!$thisstaff->hasPerm(User::PERM_EDIT))
+            Http::response(403, 'Permission Denied');
 
         if (!($c=Collaborator::lookup(array(
                             'id' => $cid,
@@ -213,7 +216,9 @@ class ThreadAjaxAPI extends AjaxController {
 
         if (!($thread=Thread::lookup($tid))
                 || !($object=$thread->getObject())
-                || !$object->checkStaffPerm($thisstaff))
+                || !is_subclass_of($object, 'Threadable')
+                || !$object->checkStaffPerm($thisstaff,
+                    $object instanceof Ticket ? Ticket::PERM_EDIT : Task::PERM_EDIT))
             Http::response(404, 'No such thread');
 
         $errors = $info = array();
