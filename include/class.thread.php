@@ -178,10 +178,11 @@ implements Searchable {
                 return array('userClass' => 'U', 'userId' => $user->getId(),
                     'staffId' => 0);
 
+            // ACTIVE controls outbound notifications; passive collaborators
+            // are still members of the ticket thread and may reply.
             $collaborator = Collaborator::lookup(array(
                 'user_id' => $user->getId(),
                 'thread_id' => $thread->getId(),
-                'flags__hasbit' => Collaborator::FLAG_ACTIVE,
             ));
             if ($collaborator)
                 return array('userClass' => 'C', 'userId' => $user->getId(),
@@ -1538,10 +1539,11 @@ implements TemplateVariable {
             //We have a valid ticket and user
             $c = null;
             if ($ticket->getUserId() == $user->getId() //owner
+                    // A passive collaborator can reply without subscribing
+                    // to future agent responses.
                     ||  ($c = Collaborator::lookup( // check if collaborator
                             array('user_id' => $user->getId(),
-                                  'thread_id' => $ticket->getThreadId(),
-                                  'flags__hasbit' => Collaborator::FLAG_ACTIVE)))) {
+                                  'thread_id' => $ticket->getThreadId())))) {
 
                 $mailinfo['userId'] = $user->getId();
                 $mailinfo['staffId'] = 0;
