@@ -1022,8 +1022,11 @@ class SavedQueue extends CustomQueue {
             if ($query->aggregated)
                 $counts = array_merge($counts, $query->values()->one());
         }  catch (Exception $ex) {
-            foreach ($queues as $q)
-                $counts['q'.$q->getId()] = $q->getTotal();
+            foreach ($queues as $q) {
+                $badge = 'q'.$q->getId();
+                if (!isset($counts[$badge]))
+                    $counts[$badge] = $q->getTotal($agent);
+            }
         }
 
         // Always cache the results
