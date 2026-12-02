@@ -215,10 +215,22 @@ JS
         if (!$entry)
             return false;
 
-        // Move the attachments to the new entry
-        $old->attachments->filter(array(
+        // The new body may cite a file already attached to the old entry.
+        // ThreadEntry::create() attaches cited files before we move the old
+        // non-inline attachments, so discard those new links and keep the
+        // original links (including their names and non-inline status).
+        $attachments = $old->attachments->filter(array(
             'inline' => false,
-        ))->update(array(
+        ));
+        $fileIds = array_column(
+            $attachments->copy()->values_flat('file_id')->all(), 0);
+        if ($fileIds)
+            $entry->attachments->filter(array(
+                'file_id__in' => $fileIds,
+            ))->delete();
+
+        // Move the remaining attachments to the new entry
+        $attachments->update(array(
             'object_id' => $entry->id
         ));
 
