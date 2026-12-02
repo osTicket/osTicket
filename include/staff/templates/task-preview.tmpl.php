@@ -105,7 +105,7 @@ echo '</div>';
                         ($collab->isActive()? '' : 'class="faded"'),
                         ($collab->isActive()? 'comments' :  'comment-alt'),
                         $collab->getUserId(),
-                        $collab->getName(),
+                        Format::htmlchars($collab->getName()),
                         Format::htmlchars($collab->getEmail()));
             }
         }  else {

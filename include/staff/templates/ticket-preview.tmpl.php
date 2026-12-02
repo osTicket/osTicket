@@ -169,7 +169,7 @@ echo '</div>'; // ticket preview content.
                             ? $A->getImageTag(20) : sprintf('<i class="icon-%s"></i>',
                                 $collab->isActive() ? 'comments' :  'comment-alt'),
                         $collab->getUserId(),
-                        $collab->getName(),
+                        Format::htmlchars($collab->getName()),
                         Format::htmlchars($collab->getEmail()));
             }
         }  else {
