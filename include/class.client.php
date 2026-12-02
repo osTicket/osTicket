@@ -445,6 +445,12 @@ class ClientAccount extends UserAccount {
 
         $rtoken = $_SESSION['_client']['reset-token'];
 
+        if (!$this->isPasswdResetEnabled()
+                && (!empty($vars['passwd1']) || !empty($vars['passwd2'])
+                    || !empty($vars['cpasswd']))
+                && (!$rtoken || $this->hasPassword()))
+            $errors['passwd1'] = __('Password change is not enabled for your account');
+
 
 		if ($rtoken) {
 			$_config = new Config('pwreset');
