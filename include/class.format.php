@@ -402,6 +402,10 @@ class Format {
             return $result;
         }
 
+        // Loaded model relations can appear alongside text fields in form data.
+        if (is_object($var) && !method_exists($var, '__toString'))
+            return '';
+
         if ($sanitize)
             $var = Format::sanitize($var);
 
