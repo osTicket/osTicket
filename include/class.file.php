@@ -231,7 +231,7 @@ class AttachmentFile extends VerySimpleModel
         header('Content-Type: '.($this->getType()?$this->getType():'application/octet-stream'));
         header('Content-Length: '.$this->getSize());
         header("Content-Security-Policy: default-src 'self'");
-        $this->sendData(!$private);
+        $this->sendData(!$private && $ttl !== 0, $ttl);
         exit();
     }
 
@@ -352,10 +352,7 @@ class AttachmentFile extends VerySimpleModel
 
     static function generateDownloadUrl($id, $key, $hash, $options = array()) {
 
-        // Expire at the nearest midnight, allow at least12 hrs access
-        $minage = @$options['minage'] ?: 43200;
-        $gmnow = Misc::gmtime() +  $options['minage'];
-        $expires = $gmnow + 86400 - ($gmnow % 86400);
+        $expires = Misc::gmtime() + 86400;
 
         // Generate a signature based on secret content
         $signature = static::signAttachmentUrl($id, $key, $hash, $expires, $options['id'] ?? 0);
@@ -385,7 +382,7 @@ class AttachmentFile extends VerySimpleModel
     // Return the reference, zero for file-only access, or false for an invalid link.
     function getVerifiedAttachmentId($signature, $expires) {
         if (!is_string($signature) || !is_scalar($expires)
-                || !ctype_digit((string) $expires) || $expires < Misc::gmtime())
+                || !ctype_digit((string) $expires) || $expires <= Misc::gmtime())
             return false;
 
         // One version byte, four reference bytes (network order), and a 32-byte MAC.
@@ -426,9 +423,9 @@ class AttachmentFile extends VerySimpleModel
               || $inline)
               && $this->isInlineSafeImage())
             ? 'inline' : 'attachment';
-        $ttl = ($expires) ? $expires - Misc::gmtime() : false;
+        $ttl = ($expires) ? max(0, $expires - Misc::gmtime()) : false;
         $bk = $this->open();
-        if (!$private && $bk->sendRedirectUrl($disposition, $ttl))
+        if (!$private && $ttl !== 0 && $bk->sendRedirectUrl($disposition, $ttl))
             return;
         if (!$private)
             $this->makeCacheable($ttl);

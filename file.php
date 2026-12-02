@@ -64,7 +64,7 @@ $private = $access === AttachmentFile::DOWNLOAD_PRIVATE;
 
 try {
     if (($s = @$_GET['s']) && $file->isInlineSafeImage())
-        return $file->display($s, 86400, $private);
+        return $file->display($s, max(0, $_GET['expires'] - Misc::gmtime()), $private);
 
     // Download the file..
     $filename = $attachment ? $attachment->name : $file->getName();
