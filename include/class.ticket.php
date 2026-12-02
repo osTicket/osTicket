@@ -552,8 +552,10 @@ implements RestrictedAccess, Threadable, Searchable {
         if (($sla = $this->getSLA()) && $sla->isActive()) {
             $schedule = $this->getDept()->getSchedule();
             $tz = new DateTimeZone($cfg->getDbTimezone());
-            $dt = new DateTime($this->getReopenDate() ?:
-                    $this->getCreateDate(), $tz);
+            $start = $this->getReopenDate() ?: $this->getCreateDate();
+            // A newly reopened ticket can still hold the pending SQL NOW().
+            $dt = new DateTime($start instanceof SqlFunction ? 'now' : $start,
+                $tz);
             $dt = $sla->addGracePeriod($dt, $schedule);
             // Make sure time is in DB timezone
             $dt->setTimezone($tz);
