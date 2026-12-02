@@ -215,6 +215,17 @@ class Format {
             $config['balance'] = 0;
         }
 
+        // htmLawed can return empty content under a Windows system locale.
+        if (PHP_OS_FAMILY === 'Windows') {
+            $locale = setlocale(LC_CTYPE, '0');
+            if ($locale !== false && setlocale(LC_CTYPE, 'C') !== false) {
+                try {
+                    return htmLawed($html, $config, $spec);
+                } finally {
+                    setlocale(LC_CTYPE, $locale);
+                }
+            }
+        }
         return htmLawed($html, $config, $spec);
     }
 
