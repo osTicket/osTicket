@@ -18,14 +18,18 @@ class DynamicFormsAjaxAPI extends AjaxController {
         if (!$_SERVER['HTTP_REFERER'])
             Http::response(403, 'Forbidden.');
 
-        if (!($topic = Topic::lookup($topic_id)))
+        if (!($topic = Topic::lookup($topic_id))
+                || ($client && !isset(Topic::getPublicHelpTopics()[$topic->getId()])))
             Http::response(404, 'No such help topic');
 
         if ($_GET || isset($_SESSION[':form-data'])) {
             if (!is_array($_SESSION[':form-data']))
                 $_SESSION[':form-data'] = array();
+            $data = $_GET;
+            unset($data['ticketId'], $data['taskId'], $data['eid'],
+                $data['timestamp'], $data['tid'], $data['type']);
             $_SESSION[':form-data'] = array_merge($_SESSION[':form-data'],
-                    Format::htmlchars($_GET));
+                    Format::htmlchars($data));
         }
 
         foreach ($topic->getForms() as $form) {
@@ -52,11 +56,20 @@ class DynamicFormsAjaxAPI extends AjaxController {
     }
 
     function getFieldConfiguration($field_id) {
+        global $thisstaff;
+
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Access Denied');
+
         $field = DynamicFormField::lookup($field_id);
         include(STAFFINC_DIR . 'templates/dynamic-field-config.tmpl.php');
     }
 
     function saveFieldConfiguration($field_id) {
+        global $thisstaff;
+
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Access Denied');
 
         if (!($field = DynamicFormField::lookup($field_id)))
             Http::response(404, 'No such field');
@@ -101,6 +114,48 @@ class DynamicFormsAjaxAPI extends AjaxController {
             'entry_id'=>$entry_id, 'field_id'=>$field_id));
         if (!$ent)
             Http::response(404, 'Answer not found');
+
+        $entry = $ent->getEntry();
+        if (!$entry)
+            Http::response(404, 'Answer not found');
+
+        if ($entry->object_type == 'C') {
+            $allowed = $thisstaff->isAdmin();
+        } else {
+            $owner = ObjectModel::lookup(
+                $entry->object_id, $entry->object_type);
+            if (!$owner)
+                Http::response(404, 'Answer not found');
+
+            switch ($entry->object_type) {
+            case ObjectModel::OBJECT_TYPE_TICKET:
+                $allowed = $owner->checkStaffPerm($thisstaff, Ticket::PERM_EDIT);
+                break;
+            case ObjectModel::OBJECT_TYPE_TASK:
+                $allowed = $owner->checkStaffPerm($thisstaff, Task::PERM_EDIT);
+                break;
+            case ObjectModel::OBJECT_TYPE_USER:
+                $allowed = $thisstaff->hasPerm(User::PERM_EDIT);
+                break;
+            case ObjectModel::OBJECT_TYPE_ORG:
+                $allowed = $thisstaff->hasPerm(Organization::PERM_EDIT);
+                break;
+            default:
+                $allowed = false;
+            }
+        }
+        if (!$allowed)
+            Http::response(403, 'Permission Denied');
+
+        // The editor exposes this action only for stale answers from fields
+        // removed from their form. Current or read-only answers must remain.
+        $fields = $entry->getFields();
+        $field = isset($fields[$field_id]) ? $fields[$field_id] : null;
+        $answer = $field ? $field->getAnswer() : null;
+        if (!$field || !$field->isEnabled() || !$field->isStorable()
+                || !$field->isEditableToStaff() || !$answer
+                || !$answer->isDeleted())
+            Http::response(403, 'Permission Denied');
 
         $ent->delete();
     }
@@ -154,8 +209,8 @@ class DynamicFormsAjaxAPI extends AjaxController {
 
         $errors = array();
 
-        if (!$thisstaff)
-            Http::response(403, 'Login required');
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Access Denied');
 
         $list = DynamicList::lookup($list_id);
         if (!$list)
@@ -250,8 +305,8 @@ class DynamicFormsAjaxAPI extends AjaxController {
     function addListItem($list_id) {
         global $thisstaff;
 
-        if (!$thisstaff)
-            Http::response(403, 'Login required');
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Access Denied');
         elseif (!($list = DynamicList::lookup($list_id)))
             Http::response(404, 'No such list');
 
@@ -283,8 +338,8 @@ class DynamicFormsAjaxAPI extends AjaxController {
     function importListItems($list_id) {
         global $thisstaff;
 
-        if (!$thisstaff)
-            Http::response(403, 'Login required');
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Access Denied');
         elseif (!($list = DynamicList::lookup($list_id)))
             Http::response(404, 'No such list');
 
@@ -311,8 +366,8 @@ class DynamicFormsAjaxAPI extends AjaxController {
     function disableItems($list_id) {
         global $thisstaff;
 
-        if (!$thisstaff)
-            Http::response(403, 'Login required');
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Access Denied');
         elseif (!($list = DynamicList::lookup($list_id)))
             Http::response(404, 'No such list');
         elseif (!$_POST['ids'])
@@ -334,8 +389,8 @@ class DynamicFormsAjaxAPI extends AjaxController {
     function undisableItems($list_id) {
         global $thisstaff;
 
-        if (!$thisstaff)
-            Http::response(403, 'Login required');
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Access Denied');
         elseif (!($list = DynamicList::lookup($list_id)))
             Http::response(404, 'No such list');
         elseif (!$_POST['ids'])
@@ -357,8 +412,8 @@ class DynamicFormsAjaxAPI extends AjaxController {
     function deleteItems($list_id) {
         global $thisstaff;
 
-        if (!$thisstaff)
-            Http::response(403, 'Login required');
+        if (!$thisstaff || !$thisstaff->isAdmin())
+            Http::response(403, 'Access Denied');
         elseif (!($list = DynamicList::lookup($list_id)))
             Http::response(404, 'No such list');
         elseif (!$_POST['ids'])
@@ -390,8 +445,6 @@ class DynamicFormsAjaxAPI extends AjaxController {
     }
 
     function attach($object=null) {
-        global $thisstaff;
-
         $filter = array('type__contains'=>'thread');
         // Determine if for Ticket/Task/Custom
         if ($object && is_string($object)) {
@@ -408,7 +461,7 @@ class DynamicFormsAjaxAPI extends AjaxController {
         $field->_config = $config;
         header('Content-Type: application/json; charset=UTF-8');
         return JsonDataEncoder::encode(
-            array('id'=>$field->ajaxUpload($thisstaff ? true : false))
+            array('id'=>$field->ajaxUpload())
         );
     }
 

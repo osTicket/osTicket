@@ -399,11 +399,7 @@ implements RestrictedAccess, Threadable, Searchable {
         if ((!$staff instanceof Staff) && !($staff=Staff::lookup($staff)))
             return false;
 
-        // check department access first
-        if (!$staff->canAccessDept($this->getDept())
-                // check assignment
-                && !$this->isAssigned($staff)
-                // check referral
+        if (!$this->hasDepartmentOrAssignmentAccess($staff)
                 && !$this->getThread()->isReferred($staff))
             return false;
 
@@ -418,6 +414,34 @@ implements RestrictedAccess, Threadable, Searchable {
 
         // Check permission based on the effective role
         return $role->hasPerm($perm);
+    }
+
+    private function hasDepartmentOrAssignmentAccess($staff) {
+        return $staff->canAccessDept($this->getDept()) || $this->isAssigned($staff);
+    }
+
+    // Keep direct access and referrals separate so the database can start
+    // with the agent's assignments or referrals on either existence check.
+    static function staffAttachmentTicketSets(Staff $staff) {
+        global $cfg;
+        $assigned = Q::any(array('staff_id' => $staff->getId()));
+        if ($teams = array_filter($staff->getTeams()))
+            $assigned->add(array('team_id__in' => $teams));
+        $direct = Q::any(array(new Q(array('status__state' => 'open', $assigned))));
+        if (!$staff->isAccessLimited() && ($depts = $staff->getDepts())) {
+            $direct->add(array('dept__id__in' => $depts));
+            if ($staff->canAccessDept($cfg->getDefaultDept()))
+                $direct->add(array('dept__id__isnull' => true));
+        }
+        $tickets = static::objects()->filter(array('status__id__isnull' => false))
+            ->order_by(false)->values_flat('ticket_id');
+        yield $tickets->copy()->filter($direct);
+
+        // getThread() prefers the regular thread, including on a child ticket.
+        $referred = Thread::referralsForStaff($staff)->order_by(false)->values_flat('thread_id');
+        yield $tickets->copy()->filter(array('thread__id__in' => $referred));
+        yield $tickets->filter(array('thread__id__isnull' => true,
+            'child_thread__id__in' => $referred->copy()));
     }
 
     function checkUserAccess($user) {
@@ -552,8 +576,10 @@ implements RestrictedAccess, Threadable, Searchable {
         if (($sla = $this->getSLA()) && $sla->isActive()) {
             $schedule = $this->getDept()->getSchedule();
             $tz = new DateTimeZone($cfg->getDbTimezone());
-            $dt = new DateTime($this->getReopenDate() ?:
-                    $this->getCreateDate(), $tz);
+            $start = $this->getReopenDate() ?: $this->getCreateDate();
+            // A newly reopened ticket can still hold the pending SQL NOW().
+            $dt = new DateTime($start instanceof SqlFunction ? 'now' : $start,
+                $tz);
             $dt = $sla->addGracePeriod($dt, $schedule);
             // Make sure time is in DB timezone
             $dt->setTimezone($tz);
@@ -1319,24 +1345,11 @@ implements RestrictedAccess, Threadable, Searchable {
         return true;
     }
 
-    function getAuthToken($user, $algo=1) {
-
-        //Format: // <user type><algo id used>x<pack of uid & tid><hash of the algo>
-        $authtoken = sprintf('%s%dx%s',
-                ($user->getId() == $this->getOwnerId() ? 'o' : 'c'),
-                $algo,
-                Base32::encode(pack('VV',$user->getId(), $this->getId())));
-
-        switch($algo) {
-            case 1:
-                $authtoken .= substr(base64_encode(
-                            md5($user->getId().$this->getCreateDate().$this->getId().SECRET_SALT, true)), 8);
-                break;
-            default:
-                return null;
-        }
-
-        return $authtoken;
+    function getAuthToken($user, $algo=2) {
+        if ($algo != 2)
+            return null;
+        require_once INCLUDE_DIR.'class.ticketauthtoken.php';
+        return TicketAccessToken::issue($this, $user);
     }
 
     function sendAccessLink($user) {
@@ -2495,66 +2508,142 @@ implements RestrictedAccess, Threadable, Searchable {
         return true;
     }
 
+    // Explicit unlink is supported only for visually linked tickets.
+    // Permission follows the ticket being managed: a parent may detach all
+    // children, while an authorized child may detach without parent access.
+    function checkStaffUnlinkPerm($staff) {
+        return ($this->isParent() || $this->isChild())
+            && $this->getMergeType() == 'visual'
+            && $this->checkStaffPerm($staff, self::PERM_LINK);
+    }
+
+    // Validate every requested unlink before changing ticket relationships.
+    static function unlinkAuthorized($ids, $staff) {
+        if (!is_array($ids) || !$ids)
+            return false;
+
+        $targets = array();
+        foreach ($ids as $key => $value) {
+            if (!is_numeric($key) || !(is_string($value) || is_int($value))
+                    || !ctype_digit((string) $value) || (int) $value < 1
+                    || !($ticket = self::lookup($value)))
+                return false;
+            $targets[$ticket->getId()] = $ticket;
+        }
+
+        $toUnlink = array();
+        foreach ($targets as $ticket) {
+            // An authorized parent operation already covers its children.
+            if ($ticket->isChild() && isset($targets[$ticket->getPid()]))
+                continue;
+            if (!$ticket->checkStaffUnlinkPerm($staff))
+                return false;
+            $toUnlink[] = $ticket;
+        }
+
+        foreach ($toUnlink as $ticket)
+            $ticket->unlink();
+        return true;
+    }
+
+    // Resolve and authorize all tickets before manageMerge mutates any of them.
+    // UI title and merge mode must describe the same requested operation.
+    static function prepareMergeTickets($options, $staff) {
+        if (!is_array($options) || !isset($options['title'], $options['combine'], $options['tids'])
+                || !is_array($options['tids']) || count($options['tids']) < 2)
+            return false;
+
+        $title = $options['title'];
+        $combine = $options['combine'];
+        if (!is_string($title) || ($title !== 'link' && $title !== 'merge')
+                || !(is_string($combine) || is_int($combine)))
+            return false;
+        $mode = (string) $combine;
+        if (($title == 'link' && $mode !== '2')
+                || ($title == 'merge' && !in_array($mode, array('0', '1'), true)))
+            return false;
+
+        $permission = $title == 'link' ? self::PERM_LINK : self::PERM_MERGE;
+        $resolved = array();
+        $seen = array();
+        foreach ($options['tids'] as $number) {
+            if (!(is_string($number) || is_int($number))
+                    || !strlen(trim((string) $number))
+                    || !($ticket = self::lookupByNumber($number))
+                    || isset($seen[$ticket->getId()])
+                    || !$ticket->checkStaffPerm($staff, $permission))
+                return false;
+            // Existing merges must remain under their original parent.
+            if ($ticket->getMergeType() != 'visual') {
+                if ($title === 'link')
+                    return false;
+                if ($ticket->isParent() && $resolved)
+                    return false;
+                if ($ticket->isChild() && (!$resolved
+                        || !$resolved[0]->isParent()
+                        || $resolved[0]->getMergeType() == 'visual'
+                        || $ticket->getPid() != $resolved[0]->getId()))
+                    return false;
+            }
+            $seen[$ticket->getId()] = true;
+            $resolved[] = $ticket;
+        }
+        if ($title == 'merge' && !empty($options['delete-child'])) {
+            foreach (array_slice($resolved, 1) as $child) {
+                if (!$child->checkStaffPerm($staff, self::PERM_DELETE))
+                    return false;
+            }
+        }
+        return $resolved;
+    }
     static function manageMerge($tickets) {
         global $thisstaff;
+        // An explicit removal does not change the type of the other tickets.
+        if (!empty($tickets['dtids']))
+            return self::unlinkAuthorized($tickets['dtids'], $thisstaff);
 
-        $permission = ($tickets['title'] && $tickets['title'] == 'link') ? (Ticket::PERM_LINK) : (Ticket::PERM_MERGE);
-        $eventName = ($tickets['title'] && $tickets['title'] == 'link') ? 'linked' : 'merged';
-        //see if any tickets should be unlinked
-        if ($tickets['dtids']) {
-            foreach($tickets['dtids'] as $key => $value) {
-                if (is_numeric($key) && $ticket = Ticket::lookup($value))
+        if (!($ticketObjects = self::prepareMergeTickets($tickets, $thisstaff)))
+            return false;
+
+        $eventName = $tickets['title'] == 'link' ? 'linked' : 'merged';
+        $parent = null;
+        $changeParent = false;
+        foreach ($ticketObjects as $key => $ticket) {
+            if ($key == 0)
+                $parent = $ticket;
+            //changing from link to merge
+            if (($ticket->isParent() || $ticket->isChild()) &&
+                 $ticket->getMergeType() == 'visual' && $tickets['combine'] != 2 ||
+                ($tickets['combine'] == 2 && !$parent->isParent() && $parent->isChild())) { //changing link parent
                     $ticket->unlink();
+                    $changeParent = true;
             }
-            return true;
-        } elseif ($tickets['tids']) { //see if any tickets should be merged
-            $ticketObjects = array();
-            foreach($tickets['tids'] as $key => $value) {
-                if ($ticket = Ticket::lookupByNumber($value)) {
-                    $ticketObjects[] = $ticket;
-                    if (!$ticket->checkStaffPerm($thisstaff, $permission) && !$ticket->getThread()->isReferred())
-                       return false;
-
-                    if ($key == 0)
-                        $parent = $ticket;
-                    //changing from link to merge
-                    if (($ticket->isParent() || $ticket->isChild()) &&
-                         $ticket->getMergeType() == 'visual' && $tickets['combine'] != 2 ||
-                        ($tickets['combine'] == 2 && !$parent->isParent() && $parent->isChild())) { //changing link parent
-                            $ticket->unlink();
-                            $changeParent = true;
-                    }
-
-                    if ($ticket->getMergeType() == 'visual') {
-                        $ticket->setSort($key);
-                        $ticket->save();
-                    }
-
-                    if ($parent && $parent->getId() != $ticket->getId()) {
-                        if (($changeParent) || ($parent->isParent() && $ticket->getMergeType() == 'visual' && !$ticket->isChild()) || //adding to link/merge
-                           (!$parent->isParent() && !$ticket->isChild())) { //creating fresh link/merge
-                               $parent->logEvent($eventName, array('ticket' => sprintf('Ticket #%s', $ticket->getNumber()),  'id' => $ticket->getId()));
-                               $ticket->logEvent($eventName, array('ticket' => sprintf('Ticket #%s', $parent->getNumber()),  'id' => $parent->getId()));
-                               if ($ticket->getPid() != $parent->getId())
-                                   $ticket->setPid($parent->getId());
-                               $parent->setMergeType($tickets['combine'], true);
-                               $ticket->setMergeType($tickets['combine']);
-
-                               //referrals for merged tickets
-                               if ($parent->getDeptId() != ($ticketDeptId = $ticket->getDeptId()) && $tickets['combine'] != 2) {
-                                   $refDept = $ticket->getDept();
-                                   $parent->getThread()->refer($refDept);
-                                   $evd = array('dept' => $ticketDeptId);
-                                   $parent->logEvent('referred', $evd);
-                               }
-                        }
-                    //switch between combine and separate
-                    } elseif ($parent->isParent() && $ticket->getMergeType() != 'visual' && $parent->getId() != $ticket->getId()) {
-                        $ticket->setMergeType($tickets['combine']);
-                    } elseif ($parent->isParent() && $ticket->getMergeType() != 'visual' && $parent->getId() == $ticket->getId())
-                        $parent->setMergeType($tickets['combine'], true);
+            if ($ticket->getMergeType() == 'visual') {
+                $ticket->setSort($key);
+                $ticket->save();
+            }
+            if ($parent && $parent->getId() != $ticket->getId()) {
+                if (($changeParent) || ($parent->isParent() && $ticket->getMergeType() == 'visual' && !$ticket->isChild()) || //adding to link/merge
+                   (!$parent->isParent() && !$ticket->isChild())) { //creating fresh link/merge
+                       $parent->logEvent($eventName, array('ticket' => sprintf('Ticket #%s', $ticket->getNumber()),  'id' => $ticket->getId()));
+                       $ticket->logEvent($eventName, array('ticket' => sprintf('Ticket #%s', $parent->getNumber()),  'id' => $parent->getId()));
+                       if ($ticket->getPid() != $parent->getId())
+                           $ticket->setPid($parent->getId());
+                       $parent->setMergeType($tickets['combine'], true);
+                       $ticket->setMergeType($tickets['combine']);
+                       //referrals for merged tickets
+                       if ($parent->getDeptId() != ($ticketDeptId = $ticket->getDeptId()) && $tickets['combine'] != 2) {
+                           $refDept = $ticket->getDept();
+                           $parent->getThread()->refer($refDept);
+                           $evd = array('dept' => $ticketDeptId);
+                           $parent->logEvent('referred', $evd);
+                       }
                 }
-            }
+            //switch between combine and separate
+            } elseif ($parent->isParent() && $ticket->getMergeType() != 'visual' && $parent->getId() != $ticket->getId()) {
+                $ticket->setMergeType($tickets['combine']);
+            } elseif ($parent->isParent() && $ticket->getMergeType() != 'visual' && $parent->getId() == $ticket->getId())
+                $parent->setMergeType($tickets['combine'], true);
         }
         return $ticketObjects;
     }
@@ -2566,6 +2655,7 @@ implements RestrictedAccess, Threadable, Searchable {
         if (is_bool($tickets))
             return true;
 
+        $parent = null;
         $children = array();
         foreach ($tickets as $ticket) {
             if ($ticket->isParent())
@@ -2624,7 +2714,8 @@ implements RestrictedAccess, Threadable, Searchable {
             }
             return $parent;
         }
-        return false;
+        // Visual links were already saved by manageMerge().
+        return $parent ?: false;
     }
 
     function getRelatedTickets() {
@@ -3083,6 +3174,15 @@ implements RestrictedAccess, Threadable, Searchable {
 
         if ($origin)
             $vars['origin'] = $origin;
+        if (!strcasecmp($origin, 'web') && $cfg->isRichTextEnabled()
+                && is_string($vars['message'])
+                && stripos($vars['message'], 'data:') !== false) {
+            $form = TicketForm::objects()->one()->getForm();
+            $field = $form->getField('message');
+            $vars['message'] = new HtmlThreadEntryBody($vars['message'], array(
+                'attachment-config' => $field->getConfiguration(),
+            ));
+        }
         if (isset($vars['ip']))
             $vars['ip_address'] = $vars['ip'];
         elseif (!$vars['ip_address'] && $_SERVER['REMOTE_ADDR'])
@@ -3714,17 +3814,23 @@ implements RestrictedAccess, Threadable, Searchable {
         if($topic && !$topic->isActive())
           $errors['topicId']= sprintf(__('%s selected must be active'), __('Help Topic'));
 
+        if (!isset($vars['forms']) || !is_array($vars['forms'])) {
+            $errors['forms'] = __('Invalid form selection');
+            return false;
+        }
+
         // Validate dynamic meta-data
         $forms = DynamicFormEntry::forTicket($this->getId());
+        $isEditable = function($f) {
+            return $f->isVisibleToStaff() && $f->isEditableToStaff();
+        };
         foreach ($forms as $form) {
             // Don't validate deleted forms
             if (!in_array($form->getId(), $vars['forms']))
                 continue;
             $form->filterFields(function($f) { return !$f->isStorable(); });
             $form->setSource($_POST);
-            if (!$form->isValid(function($f) {
-                return $f->isVisibleToStaff() && $f->isEditableToStaff();
-            })) {
+            if (!$form->isValid($isEditable)) {
                 $errors = array_merge($errors, $form->errors());
             }
         }
@@ -3769,19 +3875,18 @@ implements RestrictedAccess, Threadable, Searchable {
 
         // Update dynamic meta-data
         foreach ($forms as $form) {
-            if ($C = $form->getChanges())
+            if ($C = $form->getChanges($isEditable))
                 $changes['fields'] = ($changes['fields'] ?: array()) + $C;
-            // Drop deleted forms
+            // Only generic forms can be removed from a ticket. Core forms
+            // remain attached even if their IDs are omitted from the post.
             $idx = array_search($form->getId(), $vars['forms']);
             if ($idx === false) {
-                $form->delete();
+                if ($form->getDynamicForm()->get('type') == 'G')
+                    $form->delete();
             }
             else {
                 $form->set('sort', $idx);
-                $form->saveAnswers(function($f) {
-                        return $f->isVisibleToStaff()
-                        && $f->isEditableToStaff(); }
-                        );
+                $form->saveAnswers($isEditable);
             }
         }
 
@@ -3812,16 +3917,19 @@ implements RestrictedAccess, Threadable, Searchable {
        if (!($field = $form->getField('field')))
            return null;
 
+       if ($field->answer && !$field->isEditableToStaff()) {
+           $errors['field'] = sprintf(__('%s can not be edited'),
+                   __($field->getLabel()));
+           return false;
+       }
+
        $updateDuedate = false;
        if (!($changes = $field->getChanges()))
            $errors['field'] = sprintf(__('%s is already assigned this value'),
                    __($field->getLabel()));
        else {
            if ($field->answer) {
-               if (!$field->isEditableToStaff())
-                   $errors['field'] = sprintf(__('%s can not be edited'),
-                           __($field->getLabel()));
-               elseif (!$field->save(true))
+               if (!$field->save(true))
                    $errors['field'] =  __('Unable to update field');
 
                // Strip tags from TextareaFields to ensure event data is not
@@ -4056,6 +4164,17 @@ implements RestrictedAccess, Threadable, Searchable {
             $alertstaff=true) {
         global $ost, $cfg, $thisstaff;
 
+        if (!strcasecmp($origin, 'web')) {
+            unset($vars['staffId'], $vars['teamId'], $vars['assignId'],
+                $vars['statusId'], $vars['slaId'], $vars['priorityId'],
+                $vars['cannedResponseId'], $vars['ccs'],
+                $vars['source'], $vars['ip'], $vars['ip_address'],
+                $vars['autorespond'], $vars['mailflags'], $vars['system_emails'],
+                $vars['reply-to'], $vars['recipients'], $vars['to-email-id'],
+                $vars['poster'], $vars['flags'], $vars['pid'],
+                $vars['thread_entry_recipients'], $vars['attachments']);
+        }
+
         // Don't enforce form validation for email
         $field_filter = function($type) use ($origin) {
             return function($f) use ($origin, $type) {
@@ -4091,6 +4210,9 @@ implements RestrictedAccess, Threadable, Searchable {
         // Create and verify the dynamic form entry for the new ticket
         $form = TicketForm::getNewInstance();
         $form->setSource($vars);
+        if (!strcasecmp($origin, 'web')
+                && !$form->getField('message')->isAttachmentsEnabled())
+            unset($vars['files']);
 
         // If submitting via email or api, ensure we have a subject and such
         if (!in_array(strtolower($origin), array('web', 'staff'))) {
@@ -4129,6 +4251,11 @@ implements RestrictedAccess, Threadable, Searchable {
             $errors['err'] = sprintf('%s — %s',
                 __('Missing or invalid data'),
                 __('Correct any errors below and try again'));
+
+        // A client may submit a topic ID directly, without using the form.
+        if (!strcasecmp($origin, 'web') && !$errors
+                && !isset(Topic::getPublicHelpTopics()[(int) $vars['topicId']]))
+            $errors['topicId'] = __('Select a public Help Topic');
 
         // Make sure the due date is valid
         if ($vars['duedate']) {
@@ -4451,9 +4578,18 @@ implements RestrictedAccess, Threadable, Searchable {
         }
 
         //check to see if ticket was created from a thread
-        if ($_SESSION[':form-data']['ticketId'] || $_SESSION[':form-data']['taskId']) {
-          $oldTicket = Ticket::lookup($_SESSION[':form-data']['ticketId']);
-          $oldTask = Task::lookup($_SESSION[':form-data']['taskId']);
+        $oldTicket = $oldTask = null;
+        if ($thisstaff && !strcasecmp($origin, 'staff')) {
+          if ($_SESSION[':form-data']['ticketId']
+                  && ($source = Ticket::lookup($_SESSION[':form-data']['ticketId']))
+                  && $source->checkStaffPerm($thisstaff))
+              $oldTicket = $source;
+          elseif ($_SESSION[':form-data']['taskId']
+                  && ($source = Task::lookup($_SESSION[':form-data']['taskId']))
+                  && $source->checkStaffPerm($thisstaff))
+              $oldTask = $source;
+        }
+        if ($oldTicket || $oldTask) {
 
           //add internal note to new ticket.
           //New ticket should have link to old task/ticket:

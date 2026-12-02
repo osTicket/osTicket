@@ -39,7 +39,7 @@ else { ?>
     <?php
     } ?>
     <div><b> <?php echo Format::htmlchars($user->getName()->getOriginal()); ?></b></div>
-    <div>&lt;<?php echo $user->getEmail(); ?>&gt;</div>
+    <div>&lt;<?php echo Format::htmlchars($user->getEmail()); ?>&gt;</div>
     <table style="margin-top: 1em;">
 <?php foreach ($user->getDynamicData() as $entry) {
 ?>

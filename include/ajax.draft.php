@@ -4,8 +4,13 @@ if(!defined('INCLUDE_DIR')) die('!');
 
 require_once(INCLUDE_DIR.'class.draft.php');
 require_once(INCLUDE_DIR.'class.file.php');
+require_once(INCLUDE_DIR.'class.canned.php');
 
 class DraftAjaxAPI extends AjaxController {
+
+    private static function isClientNamespace($namespace) {
+        return strncasecmp($namespace, 'ticket.client.', 14) === 0;
+    }
 
     static function _createDraft($vars) {
         if (false === ($vars['body'] = self::_findDraftBody($_POST)))
@@ -23,11 +28,19 @@ class DraftAjaxAPI extends AjaxController {
         ));
     }
 
-    static function _getDraft($draft) {
+    static function _getDraft($draft, $client=false) {
         if (!$draft || !$draft instanceof Draft)
             Http::response(205, "Draft not found. Create one first");
 
-        $body = Format::viewableImages($draft->getBody());
+        $allowedFileIds = null;
+        if ($client) {
+            $suffix = substr($draft->getNamespace(), 14);
+            $ticketId = $suffix == substr(session_id(), -12)
+                ? 0 : (int) $suffix;
+            $allowedFileIds = Draft::getClientAttachmentReferences($ticketId,
+                $draft);
+        }
+        $body = $draft->getBodyWithImages(false, $allowedFileIds);
 
         header('Content-Type: application/json; charset=UTF-8');
         echo JsonDataEncoder::encode(array(
@@ -112,6 +125,14 @@ class DraftAjaxAPI extends AjaxController {
         if ($file[0]['name'] == 'blob')
             $file[0]['name'] = 'screenshot-'.Misc::randCode(4);
 
+        require_once(INCLUDE_DIR.'class.uploadlimit.php');
+        if (!AnonymousUploadLimiter::reserve($file[0]['size']))
+            return Http::response(429,
+                JsonDataEncoder::encode(array(
+                    'error' => 'Upload limit reached. Please try again later.',
+                )), 'application/json'
+            );
+
         $ids = $draft->attachments->upload($file);
 
         if (!$ids) {
@@ -131,6 +152,11 @@ class DraftAjaxAPI extends AjaxController {
         if (!($f = AttachmentFile::lookup($id)))
             return Http::response(500, 'Unable to attach image');
 
+        $attachment = $f->getAttachmentReference(['type' => 'D', 'object_id' => $draft->getId()]);
+        if (!$attachment)
+            return Http::response(500, 'Unable to identify uploaded image');
+        $_SESSION[':draftUploads'][$attachment->getId()] = true;
+
         header('Content-Type: application/json; charset=UTF-8');
         echo JsonDataEncoder::encode(array(
             Format::sanitize($f->getName()) => array(
@@ -139,7 +165,7 @@ class DraftAjaxAPI extends AjaxController {
             // Return draft_id to connect the auto draft creation
             'draft_id' => $draft->getId(),
             'url' => $f->getDownloadUrl(
-                ['type' => 'D', 'deposition' => 'inline']),
+                ['id' => $attachment->getId(), 'disposition' => 'inline']),
         )));
     }
 
@@ -147,6 +173,8 @@ class DraftAjaxAPI extends AjaxController {
     function createDraftClient($namespace) {
         global $thisclient;
 
+        if (!self::isClientNamespace($namespace))
+            Http::response(404, "Draft not found");
         if (!$thisclient && substr($namespace, -12) != substr(session_id(), -12))
             Http::response(403, "Valid session required");
 
@@ -160,6 +188,8 @@ class DraftAjaxAPI extends AjaxController {
     function getDraftClient($namespace) {
         global $thisclient;
 
+        if (!self::isClientNamespace($namespace))
+            Http::response(404, "Draft not found");
         if ($thisclient) {
             try {
                 $draft = Draft::lookupByNamespaceAndStaff($namespace,
@@ -173,13 +203,14 @@ class DraftAjaxAPI extends AjaxController {
             if (substr($namespace, -12) != substr(session_id(), -12))
                 Http::response(404, "Draft not found");
             try {
-                $draft = Draft::lookupByNamespaceAndStaff($namespace, 0);
+                $draft = Draft::lookupByNamespaceAndStaff($namespace,
+                    Draft::GUEST_OWNER_ID);
             }
             catch (DoesNotExist $e) {
                 Http::response(205, "Draft not found. Create one first");
             }
         }
-        return self::_getDraft($draft);
+        return self::_getDraft($draft, true);
     }
 
     function updateDraftClient($id) {
@@ -187,6 +218,8 @@ class DraftAjaxAPI extends AjaxController {
 
         if (!($draft = Draft::lookup($id)))
             Http::response(205, "Draft not found. Create one first");
+        elseif (!self::isClientNamespace($draft->getNamespace()))
+            Http::response(404, "Draft not found");
         // Check the owning client-id (for logged-in users), and the
         // session_id() for others
         elseif ($thisclient) {
@@ -206,6 +239,8 @@ class DraftAjaxAPI extends AjaxController {
 
         if (!($draft = Draft::lookup($id)))
             Http::response(205, "Draft not found. Create one first");
+        elseif (!self::isClientNamespace($draft->getNamespace()))
+            Http::response(404, "Draft not found");
         elseif ($thisclient) {
             if ($draft->getStaffId() != $thisclient->getId())
                 Http::response(404, "Draft not found");
@@ -223,6 +258,8 @@ class DraftAjaxAPI extends AjaxController {
 
         if (!($draft = Draft::lookup($id)))
             Http::response(205, "Draft not found. Create one first");
+        elseif (!self::isClientNamespace($draft->getNamespace()))
+            Http::response(404, "Draft not found");
         elseif ($thisclient) {
             if ($draft->getStaffId() != $thisclient->getId())
                 Http::response(404, "Draft not found");
@@ -238,6 +275,8 @@ class DraftAjaxAPI extends AjaxController {
     function uploadInlineImageEarlyClient($namespace) {
         global $thisclient;
 
+        if (!self::isClientNamespace($namespace))
+            Http::response(404, "Draft not found");
         if (!$thisclient && substr($namespace, -12) != substr(session_id(), -12))
             Http::response(403, "Valid session required");
 
@@ -257,6 +296,8 @@ class DraftAjaxAPI extends AjaxController {
 
         if (!$thisstaff)
             Http::response(403, "Login required for draft creation");
+        if (self::isClientNamespace($namespace))
+            Http::response(404, "Draft not found");
 
         $vars = array(
             'namespace' => $namespace,
@@ -270,6 +311,8 @@ class DraftAjaxAPI extends AjaxController {
 
         if (!$thisstaff)
             Http::response(403, "Login required for draft creation");
+        if (self::isClientNamespace($namespace))
+            Http::response(404, "Draft not found");
         try {
             $draft = Draft::lookupByNamespaceAndStaff($namespace,
                 $thisstaff->getId());
@@ -288,6 +331,8 @@ class DraftAjaxAPI extends AjaxController {
             Http::response(403, "Login required for image upload");
         elseif (!($draft = Draft::lookup($id)))
             Http::response(205, "Draft not found. Create one first");
+        elseif (self::isClientNamespace($draft->getNamespace()))
+            Http::response(404, "Draft not found");
         elseif ($draft->getStaffId() != $thisstaff->getId())
             Http::response(404, "Draft not found");
 
@@ -301,6 +346,8 @@ class DraftAjaxAPI extends AjaxController {
             Http::response(403, "Login required for image upload");
         elseif (!($draft = Draft::lookup($draft_id)))
             Http::response(205, "Draft not found. Create one first");
+        elseif (self::isClientNamespace($draft->getNamespace()))
+            Http::response(404, "Draft not found");
         elseif ($draft->getStaffId() != $thisstaff->getId())
             Http::response(404, "Draft not found");
 
@@ -312,6 +359,8 @@ class DraftAjaxAPI extends AjaxController {
 
         if (!$thisstaff)
             Http::response(403, "Login required for image upload");
+        if (self::isClientNamespace($namespace))
+            Http::response(404, "Draft not found");
 
         $draft = Draft::create(array(
             'namespace' => $namespace,
@@ -330,6 +379,8 @@ class DraftAjaxAPI extends AjaxController {
             Http::response(403, "Login required for draft edits");
         elseif (!($draft = Draft::lookup($id)))
             Http::response(205, "Draft not found. Create one first");
+        elseif (self::isClientNamespace($draft->getNamespace()))
+            Http::response(404, "Draft not found");
         elseif ($draft->getStaffId() != $thisstaff->getId())
             Http::response(404, "Draft not found");
 
@@ -342,13 +393,44 @@ class DraftAjaxAPI extends AjaxController {
         if (!$thisstaff)
             Http::response(403, "Login required for file queries");
 
+        $canned = Canned::objects()->filter(['isenabled' => true]);
+        if (!$thisstaff->hasPerm(Dept::PERM_DEPT)) {
+            $depts = $thisstaff->getDepts();
+            $depts[] = 0;
+            $canned->filter(['dept_id__in' => $depts]);
+        }
+
         $search = Q::any([
             Q::all([
-                'attachments__type__in' => array('C', 'F', 'T', 'P'),
+                'attachments__type' => 'C',
+                'attachments__object_id__in' => $canned->values_flat('canned_id'),
                 'attachments__inline' => 1,
             ]),
-            'ft' => 'L',
         ]);
+
+        if ($thisstaff->isAdmin()) {
+            $search->add(Q::all([
+                'attachments__type__in' => array('F', 'T', 'P'),
+                'attachments__inline' => 1,
+            ]));
+        } else {
+            $search->add(Q::all([
+                'attachments__type' => 'F',
+                'attachments__object_id__in' => FAQ::allPublic()->values_flat('faq_id'),
+                'attachments__inline' => 1,
+            ]));
+            $publicPages = Page::objects()->filter([
+                'isactive' => true,
+                'type__in' => [
+                    'landing', 'offline', 'thank-you', 'other',
+                ],
+            ]);
+            $search->add(Q::all([
+                'attachments__type' => 'P',
+                'attachments__object_id__in' => $publicPages->values_flat('id'),
+                'attachments__inline' => 1,
+            ]));
+        }
 
         if (isset($_GET['threadId']) && is_numeric($_GET['threadId'])
             && ($thread = Thread::lookup($_GET['threadId']))
@@ -357,21 +439,24 @@ class DraftAjaxAPI extends AjaxController {
         ) {
             $search->add(Q::all([
                 'attachments__thread_entry__thread_id' => $_GET['threadId'],
+                Q::not(['attachments__thread_entry__flags__hasbit' => ThreadEntry::FLAG_HIDDEN]),
                 'attachments__inline' => 1,
             ]));
         }
 
         $images = AttachmentFile::objects()->filter([
-                $search,
+                Q::any([$search, 'ft' => 'L']),
                 'type__startswith' => 'image/',
-            ])->distinct('id');
+            ])->annotate(['picker_attachment' => SqlAggregate::MIN(
+                SqlCase::N()->when($search, new SqlField('attachments__id'))
+            )]);
 
         $files = array();
         foreach ($images as $f) {
             if (!$f->isInlineSafeImage())
                 continue;
 
-            $url = $f->getDownloadUrl();
+            $url = $f->getDownloadUrl(['id' => $f->picker_attachment]);
             $files[] = array(
                 // Don't send special sizing for thread items 'cause they
                 // should be cached already by the client

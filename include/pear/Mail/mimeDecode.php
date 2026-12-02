@@ -149,6 +149,10 @@ class Mail_mimeDecode extends PEAR
      */
     var $_rfc822_bodies;
 
+    const MAX_MIME_DEPTH = 50;
+    const MAX_MIME_PARTS = 1000;
+    var $_limit_exceeded = false;
+
     /**
      * Constructor.
      *
@@ -196,7 +200,7 @@ class Mail_mimeDecode extends PEAR
      * @return object Decoded results
      * @access public
      */
-    function decode($params = null)
+    function decode($params = null, $depth = 0, &$partCount = null)
     {
         // determine if this method has been called statically
         $isStatic = empty($this) || !is_a($this, __CLASS__);
@@ -206,7 +210,7 @@ class Mail_mimeDecode extends PEAR
         if ($isStatic AND isset($params['input'])) {
 
             $obj = new Mail_mimeDecode($params['input']);
-            $structure = $obj->decode($params);
+            $structure = $obj->decode($params, $depth, $partCount);
 
         // Called statically but no input
         } elseif ($isStatic) {
@@ -214,6 +218,7 @@ class Mail_mimeDecode extends PEAR
 
         // Called via an object
         } else {
+            $this->_limit_exceeded = false;
             $this->_include_bodies = isset($params['include_bodies']) ?
 	                             $params['include_bodies'] : false;
             $this->_decode_bodies  = isset($params['decode_bodies']) ?
@@ -227,7 +232,8 @@ class Mail_mimeDecode extends PEAR
                  PEAR::raiseError('header decode conversion requested, however iconv is missing');
             }
                                  
-            $structure = $this->_decode($this->_header, $this->_body);
+            $structure = $this->_decode($this->_header, $this->_body,
+                'text/plain', $depth, $partCount);
             if ($structure === false) {
                 $structure = $this->raiseError($this->_error);
             }
@@ -246,8 +252,18 @@ class Mail_mimeDecode extends PEAR
      * @return object Results of decoding process
      * @access private
      */
-    function _decode(&$headers, &$body, $default_ctype = 'text/plain')
+    function _decode(&$headers, &$body, $default_ctype = 'text/plain',
+        $depth = 0, &$partCount = null)
     {
+        if ($partCount === null)
+            $partCount = 0;
+        if ($depth > self::MAX_MIME_DEPTH
+                || ++$partCount > self::MAX_MIME_PARTS) {
+            $this->_limit_exceeded = true;
+            $this->_error = 'MIME structure exceeds depth or part limit';
+            return false;
+        }
+
         $return = new stdClass;
         $return->headers = array();
         $headers = $this->_parseHeaders($headers);
@@ -332,10 +348,18 @@ class Mail_mimeDecode extends PEAR
                     $default_ctype = (strtolower($content_type['value']) === 'multipart/digest') ? 'message/rfc822' : 'text/plain';
 
                     $parts = $this->_boundarySplit($body, $content_type['other']['boundary']);
+                    if (count($parts) > self::MAX_MIME_PARTS - $partCount) {
+                        $this->_limit_exceeded = true;
+                        $this->_error = 'MIME structure exceeds part limit';
+                        return false;
+                    }
                     while (count($parts)) {
                         $part = array_shift($parts);
                         list($part_header, $part_body) = $this->_splitBodyHeader($part);
-                        $part = $this->_decode($part_header, $part_body, $default_ctype);
+                        $part = $this->_decode($part_header, $part_body,
+                            $default_ctype, $depth + 1, $partCount);
+                        if ($part === false && $this->_limit_exceeded)
+                            return false;
                         if($part === false)
                             $part = $this->raiseError($this->_error);
                         $return->parts[] = $part;
@@ -351,9 +375,16 @@ class Mail_mimeDecode extends PEAR
                     $obj = new Mail_mimeDecode($body);
                     if (!isset($return->body))
                         $return->body = $body;
-                    $return->parts[] = $obj->decode(array('include_bodies' => $this->_include_bodies,
+                    $part = $obj->decode(array('include_bodies' => $this->_include_bodies,
 					                                      'decode_bodies'  => $this->_decode_bodies,
-														  'decode_headers' => $this->_decode_headers));
+														  'decode_headers' => $this->_decode_headers),
+                        $depth + 1, $partCount);
+                    if ($obj->_limit_exceeded) {
+                        $this->_limit_exceeded = true;
+                        $this->_error = $obj->_error;
+                        return false;
+                    }
+                    $return->parts[] = $part;
                     unset($obj);
                     break;
 

@@ -96,6 +96,63 @@ class SourceAnalyzer extends Test {
         $this->checkVariableUsage($function, $scope, 1, $options);
     }
 
+    // Return the index of the next (or previous) non-trivia token.
+    private function codeToken($i, $step=1) {
+        while (isset($this->tokens[$i])
+                && in_array($this->tokens[$i][0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true))
+            $i += $step;
+        return $i;
+    }
+
+    // Record bare variables in output positions. Keep scanning the expressions
+    // normally so uninitialized inputs, including nested calls, are still reported.
+    private function findOutputArguments($i, $positions, &$writes) {
+        $previous = $this->tokens[$this->codeToken($i - 1, -1)][0] ?? null;
+        if (in_array($previous, [T_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION, T_NEW,
+                T_NULLSAFE_OBJECT_OPERATOR], true))
+            return;
+        $open = $this->codeToken($i + 1);
+        if (($this->tokens[$open] ?? null) !== '(')
+            return;
+        $position = 1;
+        $depth = 0;
+        $start = $this->codeToken($open + 1);
+        for ($j = $start; isset($this->tokens[$j]); ++$j) {
+            $token = $this->tokens[$j];
+            if (!$depth && ($token === ',' || $token === ')')) {
+                if (in_array($position, $positions, true)
+                        && $this->tokens[$start][0] === T_VARIABLE
+                        && $this->codeToken($start + 1) === $j)
+                    $writes[$start] = true;
+                if ($token === ')')
+                    return;
+                ++$position;
+                $start = $this->codeToken($j + 1);
+            } elseif (in_array($token, ['(', '[', '{'], true)
+                    || in_array($token[0], [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES, T_ATTRIBUTE], true))
+                ++$depth;
+            elseif (in_array($token, [')', ']', '}'], true))
+                --$depth;
+        }
+    }
+
+    // Recognize a statement assigning a flat list of variables: [$a, $b] = ...
+    private function findListAssignment($i, &$writes) {
+        $previous = $this->tokens[$this->codeToken($i - 1, -1)] ?? null;
+        if (!in_array($previous, [';', '{', '}'], true))
+            return;
+        $targets = [];
+        do {
+            $i = $this->codeToken($i + 1);
+            if ($this->tokens[$i][0] !== T_VARIABLE)
+                return;
+            $targets[$i] = true;
+            $i = $this->codeToken($i + 1);
+        } while ($this->tokens[$i] === ',');
+        if ($this->tokens[$i] === ']' && $this->tokens[$this->codeToken($i + 1)] === '=')
+            $writes += $targets;
+    }
+
     function checkVariableUsage($function, $scope=array(), $blocks=0,
             $options=array()) {
         // Merge in defaults to the options array
@@ -105,6 +162,11 @@ class SourceAnalyzer extends Test {
         // Unpack function[line][file] if set
         if (is_array($function['line']))
             $function['file'] = $function['line'][1];
+        static $outputs = [
+            'preg_match' => [3], 'preg_match_all' => [3], 'parse_str' => [2],
+            'exec' => [2, 3], 'proc_open' => [3],
+        ];
+        $writes = [];
         while (list($i,$token) = [key($this->tokens), current($this->tokens)]) {
             next($this->tokens);
             if ($token === false)
@@ -118,7 +180,20 @@ class SourceAnalyzer extends Test {
                 if (--$blocks == 0)
                     return $scope;
                 break;
+            case T_STRING:
+            case T_NAME_FULLY_QUALIFIED:
+                $name = strtolower(ltrim($token[1], '\\'));
+                if (isset($outputs[$name]))
+                    $this->findOutputArguments($i, $outputs[$name], $writes);
+                break;
+            case '[':
+                $this->findListAssignment($i, $writes);
+                break;
             case T_VARIABLE:
+                if (isset($writes[$i])) {
+                    $scope[$token[1]] = 1;
+                    break;
+                }
                 // Look-ahead for assignment
                 $assignment = false;
                 while ($next = @$this->tokens[++$i])

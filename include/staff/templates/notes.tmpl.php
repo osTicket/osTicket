@@ -1,10 +1,13 @@
 <div id="quick-notes">
 <?php
-$show_options = true;
+$can_edit_notes = $thisstaff->hasPerm($create_note_perm);
 foreach ($notes as $note) {
+    $show_options = $can_edit_notes && ($thisstaff->isAdmin()
+        || $note->staff_id == $thisstaff->getId());
     include STAFFINC_DIR."templates/note.tmpl.php";
 } ?>
 </div>
+<?php if ($can_edit_notes) { ?>
 <div id="new-note-box">
 <div class="quicknote" id="new-note" data-url="<?php echo $create_note_url; ?>">
 <div class="body">
@@ -13,3 +16,4 @@ foreach ($notes as $note) {
 </div>
 </div>
 </div>
+<?php } ?>

@@ -114,7 +114,7 @@ echo sprintf(
         </tr>',
     $ticket->getUserId(),
     Format::htmlchars($ticket->getName()),
-    $ticket->getEmail(),
+    Format::htmlchars($ticket->getEmail()),
     Format::htmlchars($ticket->getDeptName()),
     Format::htmlchars($ticket->getHelpTopic()));
 
@@ -169,8 +169,8 @@ echo '</div>'; // ticket preview content.
                             ? $A->getImageTag(20) : sprintf('<i class="icon-%s"></i>',
                                 $collab->isActive() ? 'comments' :  'comment-alt'),
                         $collab->getUserId(),
-                        $collab->getName(),
-                        $collab->getEmail());
+                        Format::htmlchars($collab->getName()),
+                        Format::htmlchars($collab->getEmail()));
             }
         }  else {
             echo __("Ticket doesn't have any collaborators.");

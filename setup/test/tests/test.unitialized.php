@@ -5,6 +5,15 @@ require_once "class.php_analyze.php";
 class UnitializedVars extends Test {
     var $name = "Access to unitialized variables";
 
+    function testVariableWrites() {
+        $analyzer = new SourceAnalyzer(__DIR__.'/fixtures/variable-writes.inc');
+        $analyzer->parseFile();
+        $this->assertEqual(array_column($analyzer->bugs, 'name'), [
+            '$missingInput', '$methodArgument', '$staticArgument', '$nestedInput',
+            '$index', '$unknown', '$missingIndex', '$arrayInput',
+        ], 'Output arguments and list assignments must preserve diagnostics for reads');
+    }
+
     function testUnitializedUsage() {
         $scripts = static::getAllScripts();
         $matches = array();

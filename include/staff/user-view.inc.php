@@ -100,7 +100,7 @@ if ($thisstaff->hasPerm(User::PERM_EDIT)) { ?>
                 <tr>
                     <th><?php echo __('Email'); ?>:</th>
                     <td>
-                        <span id="user-<?php echo $user->getId(); ?>-email"><?php echo $user->getEmail(); ?></span>
+                        <span id="user-<?php echo $user->getId(); ?>-email"><?php echo Format::htmlchars($user->getEmail()); ?></span>
                     </td>
                 </tr>
                 <tr>
@@ -162,6 +162,7 @@ if ($thisstaff->hasPerm(User::PERM_EDIT)) { ?>
     <?php
     $notes = QuickNote::forUser($user);
     $create_note_url = 'users/'.$user->getId().'/note';
+    $create_note_perm = User::PERM_EDIT;
     include STAFFINC_DIR . 'templates/notes.tmpl.php';
     ?>
     </div>
@@ -172,19 +173,19 @@ if ($thisstaff->hasPerm(User::PERM_EDIT)) { ?>
     <a class="close" href=""><i class="icon-remove-circle"></i></a>
     <hr/>
     <p class="confirm-action" style="display:none;" id="banemail-confirm">
-        <?php echo sprintf(__('Are you sure you want to <b>ban</b> %s?'), $user->getEmail()); ?>
+        <?php echo sprintf(__('Are you sure you want to <b>ban</b> %s?'), Format::htmlchars($user->getEmail())); ?>
         <br><br>
         <?php echo __('New tickets from the email address will be auto-rejected.'); ?>
     </p>
     <p class="confirm-action" style="display:none;" id="confirmlink-confirm">
         <?php echo sprintf(__(
         'Are you sure you want to send an <b>Account Activation Link</b> to <em> %s </em>?'),
-        $user->getEmail()); ?>
+        Format::htmlchars($user->getEmail())); ?>
     </p>
     <p class="confirm-action" style="display:none;" id="pwreset-confirm">
         <?php echo sprintf(__(
         'Are you sure you want to send a <b>Password Reset Link</b> to <em> %s </em>?'),
-        $user->getEmail()); ?>
+        Format::htmlchars($user->getEmail())); ?>
     </p>
     <div><?php echo __('Please confirm to continue.'); ?></div>
     <form action="users.php?id=<?php echo $user->getId(); ?>" method="post" id="confirm-form" name="confirm-form">

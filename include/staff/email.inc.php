@@ -17,7 +17,8 @@ if ($email && $_REQUEST['a'] != 'add'){
     $info['message_auto_response'] = isset($info['message_auto_response']) ? $info['message_auto_response'] : 1;
     $qs += array('a' => $_REQUEST['a']);
 }
-$info = Format::htmlchars(($errors && $_POST) ? $_POST : $info, true);
+$values = ($errors && $_POST) ? $_POST : $info;
+$info = Format::htmlchars(array_diff_key($values, ['notes' => true]), true);
 ?>
 <h2  style="margin:0 0 10px 2px;"><?php
     echo sprintf('<a href="emails.php">%s</a>',   __('Emails'));
@@ -191,7 +192,7 @@ $info = Format::htmlchars(($errors && $_POST) ? $_POST : $info, true);
         <tr>
             <td colspan=2>
                 <textarea class="richtext no-bar" name="notes" cols="21"
-                    rows="5" style="width: 60%;"><?php echo Format::viewableImages($info['notes']); ?></textarea>
+                    rows="5" style="width: 60%;"><?php echo Format::viewableImages($values['notes'] ?? '', [], true); ?></textarea>
             </td>
         </tr>
     </tbody>

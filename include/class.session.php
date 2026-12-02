@@ -132,6 +132,7 @@ namespace osTicket\Session {
         // Flags
         private $isnew = false;
         private $isapi = false;
+        private $regenerating = false;
         // maxlife & ttl
         private $ttl;
         private $maxlife;
@@ -199,6 +200,10 @@ namespace osTicket\Session {
             return ($this->isapi);
         }
 
+        public function setRegenerating(bool $regenerating) {
+            $this->regenerating = $regenerating;
+        }
+
         /*
          * onEvent
          *
@@ -234,7 +239,8 @@ namespace osTicket\Session {
             // We're NOT creating new API Sessions since API is stateless.
             // However existing sessions are updated, allowing for External
             // Authentication / Authorization to be processed via API endpoints.
-            if ($record->isNew() && $this->isApiSession())
+            if ($record->isNew() && $this->isApiSession()
+                    && !$this->regenerating)
                 return false;
 
             return true;

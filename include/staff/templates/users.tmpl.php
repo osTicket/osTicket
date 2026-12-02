@@ -64,14 +64,23 @@ else
 <form action="orgs.php?id=<?php echo $org->getId(); ?>" method="POST" name="users" >
 
 <div style="margin-top:5px;" class="pull-left"><b><?php echo $showing; ?></b></div>
-<?php if ($thisstaff->hasPerm(User::PERM_EDIT)) { ?>
+<?php if ($thisstaff->hasPerm(User::PERM_EDIT)
+        || ($thisstaff->hasPerm(Organization::PERM_CREATE)
+            && $thisstaff->hasPerm(User::PERM_CREATE))) { ?>
 <div class="pull-right flush-right" style="margin-bottom:10px;">
+    <?php if ($thisstaff->hasPerm(User::PERM_EDIT)) { ?>
     <a href="#orgs/<?php echo $org->getId(); ?>/add-user" class="green button action-button add-user"
         ><i class="icon-plus"></i> <?php echo __('Add User'); ?></a>
+    <?php } ?>
+    <?php if ($thisstaff->hasPerm(Organization::PERM_CREATE)
+            && $thisstaff->hasPerm(User::PERM_CREATE)) { ?>
     <a href="#orgs/<?php echo $org->getId(); ?>/import-users" class="button action-button add-user">
         <i class="icon-cloud-upload icon-large"></i>
     <?php echo __('Import'); ?></a>
+    <?php } ?>
+    <?php if ($thisstaff->hasPerm(User::PERM_EDIT)) { ?>
     <button id="actions" class="red button action-button" type="submit" name="remove-users"><i class="icon-trash"></i> <?php echo __('Remove'); ?></button>
+    <?php } ?>
 </div>
 <?php } ?>
 <div class="clear"></div>

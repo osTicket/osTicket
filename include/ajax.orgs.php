@@ -21,7 +21,15 @@ require_once INCLUDE_DIR.'ajax.tickets.php';
 
 class OrgsAjaxAPI extends AjaxController {
 
+    private function requireDirectoryAccess() {
+        global $thisstaff;
+
+        if (!$thisstaff || !$thisstaff->hasPerm(User::PERM_DIRECTORY))
+            Http::response(403, 'Permission Denied');
+    }
+
     function search($type = null) {
+        $this->requireDirectoryAccess();
 
         if(!isset($_REQUEST['q'])) {
             Http::response(400, 'Query argument is required');
@@ -31,7 +39,7 @@ class OrgsAjaxAPI extends AjaxController {
             return $this->json_encode(array());
 
         $q = Format::sanitize($_REQUEST['q']);
-        $limit = isset($_REQUEST['limit']) ? (int) $_REQUEST['limit']:25;
+        $limit = $this->lookupLimit();
 
         if (strlen(Format::searchable($q)) < 3)
             return $this->encode(array());
@@ -45,17 +53,17 @@ class OrgsAjaxAPI extends AjaxController {
         $orgs->order_by(new SqlCode('__relevance__'), QuerySet::DESC)
             ->distinct('id');
 
-        if (!count($orgs) && preg_match('`\w$`u', $q)) {
-            // Do wildcard full-text search
-            $_REQUEST['q'] = $q."*";
-            return $this->search($type);
-        }
-
         $matched = array();
         foreach ($orgs as $O) {
             list($id, $name) = $O;
             $matched[] = array('name' => Format::htmlchars($name), 'info' => $name,
                 'id' => $id, '/bin/true' => Format::htmlchars($q));
+        }
+
+        if (!$matched && preg_match('`\w$`u', $q)) {
+            // Retry using the first result query instead of a separate count.
+            $_REQUEST['q'] = $q."*";
+            return $this->search($type);
         }
 
         return $this->json_encode(array_values($matched));
@@ -199,7 +207,8 @@ class OrgsAjaxAPI extends AjaxController {
 
         if (!$thisstaff)
             Http::response(403, 'Login Required');
-        elseif (!$thisstaff->hasPerm(Organization::PERM_CREATE))
+        elseif (!$thisstaff->hasPerm(Organization::PERM_CREATE)
+                || !$thisstaff->hasPerm(User::PERM_CREATE))
             Http::response(403, 'Permission Denied');
         elseif (!($org = Organization::lookup($org_id)))
             Http::response(404, 'No such organization');
@@ -246,10 +255,12 @@ class OrgsAjaxAPI extends AjaxController {
     }
 
     function lookup() {
+        $this->requireDirectoryAccess();
         return $this->_lookupform();
     }
 
     function selectOrg($id) {
+        $this->requireDirectoryAccess();
 
         if ($id) $org = Organization::lookup($id);
 
@@ -264,6 +275,10 @@ class OrgsAjaxAPI extends AjaxController {
     }
 
     function createNote($id) {
+        global $thisstaff;
+
+        if (!$thisstaff || !$thisstaff->hasPerm(Organization::PERM_EDIT))
+            Http::response(403, 'Permission Denied');
         if (!($org = Organization::lookup($id)))
             Http::response(404, 'Unknown organization');
 
@@ -273,6 +288,9 @@ class OrgsAjaxAPI extends AjaxController {
     }
 
     function _lookupform($form=null, $info=array()) {
+
+        if ($_POST && !empty($_POST['orgid']))
+            $this->requireDirectoryAccess();
 
         if (!$info or !$info['title'])
             $info += array('title' => __('Organization Lookup'));
@@ -290,6 +308,15 @@ class OrgsAjaxAPI extends AjaxController {
     }
 
     function manageForms($org_id) {
+        global $thisstaff;
+
+        if (!$thisstaff)
+            Http::response(403, "Login required");
+        elseif (!$thisstaff->hasPerm(Organization::PERM_EDIT))
+            Http::response(403, 'Permission Denied');
+        elseif (!Organization::lookup($org_id))
+            Http::response(404, "No such organization");
+
         $forms = DynamicFormEntry::forObject($org_id, 'O');
         $info = array('action' => '#orgs/'.Format::htmlchars($org_id).'/forms/manage');
         include(STAFFINC_DIR . 'templates/form-manage.tmpl.php');

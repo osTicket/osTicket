@@ -99,6 +99,7 @@ include STAFFINC_DIR . 'templates/tickets.tmpl.php';
 <?php
 $notes = QuickNote::forOrganization($org);
 $create_note_url = 'orgs/'.$org->getId().'/note';
+$create_note_perm = Organization::PERM_EDIT;
 include STAFFINC_DIR . 'templates/notes.tmpl.php';
 ?>
 </div>

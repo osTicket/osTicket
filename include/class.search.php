@@ -332,8 +332,8 @@ class MysqlSearchBackend extends SearchBackend {
 
         // MySQL usually doesn't handle words shorter than three letters
         // (except with special configuration)
-        if (strlen($query) < 3)
-            return $criteria;
+        if (strlen(trim($query)) < 3)
+            return (clone $criteria)->extra(array('where' => array('1=0')));
 
         $criteria = clone $criteria;
 
@@ -687,7 +687,10 @@ class SavedQueue extends CustomQueue {
     static function forStaff(Staff $agent) {
         return static::objects()->filter(Q::any(array(
             'staff_id' => $agent->getId(),
-            'flags__hasbit' => self::FLAG_PUBLIC,
+            Q::all(array(
+                'staff_id' => 0,
+                'flags__hasbit' => self::FLAG_PUBLIC,
+            )),
         )))
         ->exclude(array('flags__hasbit'=>self::FLAG_QUEUE));
     }
@@ -964,10 +967,9 @@ class SavedQueue extends CustomQueue {
         if ($criteria && is_array($criteria))
             $queues->filter($criteria);
 
-       $counts = array();
-        $query = Ticket::objects();
-        // Apply tickets visibility for the agent
-        $query = $agent->applyVisibility($query, true);
+        $counts = array();
+        // Each badge counts distinct tickets. Keep the aggregate to one row.
+        $query = Ticket::objects()->filter($agent->getTicketsVisibility(true));
         // Aggregate constraints
         foreach ($queues as $queue) {
             $Q = $queue->getBasicQuery();
@@ -1017,10 +1019,14 @@ class SavedQueue extends CustomQueue {
         }
 
         try {
-            $counts = array_merge($counts, $query->values()->one());
+            if ($query->aggregated)
+                $counts = array_merge($counts, $query->values()->one());
         }  catch (Exception $ex) {
-            foreach ($queues as $q)
-                $counts['q'.$q->getId()] = $q->getTotal();
+            foreach ($queues as $q) {
+                $badge = 'q'.$q->getId();
+                if (!isset($counts[$badge]))
+                    $counts[$badge] = $q->getTotal($agent);
+            }
         }
 
         // Always cache the results
@@ -1087,6 +1093,8 @@ class SavedQueue extends CustomQueue {
     static function create($vars=false) {
         $search = parent::create($vars);
         $search->clearFlag(self::FLAG_QUEUE);
+        if ($search->staff_id)
+            $search->clearFlag(self::FLAG_PUBLIC);
         return $search;
     }
 }

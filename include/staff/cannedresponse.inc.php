@@ -8,8 +8,6 @@ if($canned && $_REQUEST['a']!='add'){
     $info=$canned->getInfo();
     $info['id']=$canned->getId();
     $qs += array('id' => $canned->getId());
-    // Replace cid: scheme with downloadable URL for inline images
-    $info['response'] = $canned->getResponseWithImages();
 }else {
     $title=__('Add New Canned Response');
     $action='create';
@@ -17,7 +15,9 @@ if($canned && $_REQUEST['a']!='add'){
     $info['isenabled']=isset($info['isenabled'])?$info['isenabled']:1;
     $qs += array('a' => $_REQUEST['a']);
 }
-$info=Format::htmlchars(($errors && $_POST)?$_POST:$info, true);
+$imageOptions = $canned ? ['type' => 'C', 'object_id' => $canned->getId()] : [];
+$values = ($errors && $_POST) ? $_POST : $info;
+$info = Format::htmlchars(array_diff_key($values, array_flip(['response', 'notes'])), true);
 
 ?>
 <form action="canned.php?<?php echo Http::build_query($qs); ?>" method="post" class="save" enctype="multipart/form-data">
@@ -58,6 +58,8 @@ $info=Format::htmlchars(($errors && $_POST)?$_POST:$info, true);
                     <?php
                     if (($depts=$thisstaff->getDepartmentNames())) {
                         foreach($depts as $id => $name) {
+                            if (!Canned::staffCanManageDept($thisstaff, $id))
+                                continue;
                             $selected=($info['dept_id'] && $id==$info['dept_id'])?'selected="selected"':'';
                             echo sprintf('<option value="%d" %s>%s</option>',$id,$selected,$name);
                         }
@@ -85,8 +87,8 @@ $info=Format::htmlchars(($errors && $_POST)?$_POST:$info, true);
                     data-root-context="cannedresponse"
                     style="width:98%;" class="richtext draft draft-delete" <?php
     list($draft, $attrs) = Draft::getDraftAndDataAttrs('canned',
-        is_object($canned) ? $canned->getId() : false, $info['response']);
-    echo $attrs; ?>><?php echo $draft ?: Format::viewableImages($info['response']);
+        is_object($canned) ? $canned->getId() : false, $values['response'] ?? '', $imageOptions);
+    echo $attrs; ?>><?php echo $draft ?: Format::viewableImages($values['response'] ?? '', $imageOptions, true);
                 ?></textarea>
                 <div><h3><?php echo __('Canned Attachments'); ?> <?php echo __('(optional)'); ?>
                 &nbsp;<i class="help-tip icon-question-sign" href="#canned_attachments"></i></h3>
@@ -109,7 +111,7 @@ $info=Format::htmlchars(($errors && $_POST)?$_POST:$info, true);
         <tr>
             <td colspan=2>
                 <textarea class="richtext no-bar" name="notes" cols="21"
-                    rows="8" style="width: 80%;"><?php echo Format::viewableImages($info['notes']); ?></textarea>
+                    rows="8" style="width: 80%;"><?php echo Format::viewableImages($values['notes'] ?? '', [], true); ?></textarea>
             </td>
         </tr>
     </tbody>

@@ -38,7 +38,9 @@ if($faq && $faq->getId()){
     }
 }
 //TODO: Add attachment support.
-$info=Format::htmlchars(($errors && $_POST)?$_POST:$info, true);
+$imageOptions = $faq ? ['type' => 'F', 'object_id' => $faq->getId()] : [];
+$values = ($errors && $_POST) ? $_POST : $info;
+$info = Format::htmlchars(array_diff_key($values, array_flip(['answer', 'notes', 'trans'])), true);
 $qstr = Http::build_query($qs);
 ?>
 <form action="faq.php?<?php echo $qstr; ?>" method="post" class="save" enctype="multipart/form-data">
@@ -151,15 +153,15 @@ if ($faq && count($langs) > 1) { ?>
     $code = $i['code'];
     if ($tag == $cfg->getPrimaryLanguage()) {
         $namespace = $faq ? $faq->getId() : false;
-        $answer = $info['answer'];
+        $answer = $values['answer'] ?? '';
         $question = $info['question'];
         $qname = 'question';
         $aname = 'answer';
     }
     else {
         $namespace = $faq ? $faq->getId() . $code : $code;
-        $answer = $info['trans'][$code]['answer'];
-        $question = $info['trans'][$code]['question'];
+        $answer = $values['trans'][$code]['answer'] ?? '';
+        $question = Format::htmlchars($values['trans'][$code]['question'] ?? '', true);
         $qname = 'trans['.$code.'][question]';
         $aname = 'trans['.$code.'][answer]';
     }
@@ -187,8 +189,8 @@ if ($faq && count($langs) > 1) { ?>
     <textarea name="<?php echo $aname; ?>" cols="21" rows="12"
         data-width="670px"
         class="richtext draft" <?php
-list($draft, $attrs) = Draft::getDraftAndDataAttrs('faq', $namespace, $answer);
-echo $attrs; ?>><?php echo $draft ?: Format::viewableImages($answer);
+list($draft, $attrs) = Draft::getDraftAndDataAttrs('faq', $namespace, $answer, $imageOptions);
+echo $attrs; ?>><?php echo $draft ?: Format::viewableImages($answer, $imageOptions, true);
         ?></textarea>
 
     </div>
@@ -250,7 +252,7 @@ echo $attrs; ?>><?php echo $draft ?: Format::viewableImages($answer);
     </div>
     <div style="margin-top:10px"></div>
     <textarea class="richtext no-bar" name="notes" cols="21"
-        rows="8" style="width: 80%;"><?php echo Format::viewableImages($info['notes']); ?></textarea>
+        rows="8" style="width: 80%;"><?php echo Format::viewableImages($values['notes'] ?? '', [], true); ?></textarea>
 </div>
 
 <p style="text-align:center;">

@@ -115,25 +115,9 @@ if ($filters)
 
 // Impose visibility constraints
 // ------------------------------------------------------------
-// -- Open and assigned to me
-$visibility = Q::any(
-    new Q(array('flags__hasbit' => TaskModel::ISOPEN, 'staff_id' => $thisstaff->getId()))
-);
-// -- Task for tickets assigned to me
-$visibility->add(new Q( array(
-                'ticket__staff_id' => $thisstaff->getId(),
-                'ticket__status__state' => 'open'))
-        );
-// -- Routed to a department of mine
-if (!$thisstaff->showAssignedOnly() && ($depts=$thisstaff->getDepts()))
-    $visibility->add(new Q(array('dept_id__in' => $depts)));
-// -- Open and assigned to a team of mine
-if (($teams = $thisstaff->getTeams()) && count(array_filter($teams)))
-    $visibility->add(new Q(array(
-        'team_id__in' => array_filter($teams),
-        'flags__hasbit' => TaskModel::ISOPEN
-    )));
-$tasks->filter(new Q($visibility));
+// Ticket viewers see linked task summaries on the ticket's Tasks tab.
+// The task queue requires access to the task itself.
+$tasks->filter(new Q(TaskModel::getStaffVisibility($thisstaff)));
 
 // Add in annotations
 $tasks->annotate(array(

@@ -26,7 +26,7 @@ class TicketsAjaxAPI extends AjaxController {
     function lookup($wildcard=false) {
         global $thisstaff;
 
-        $limit = isset($_REQUEST['limit']) ? (int) $_REQUEST['limit']:25;
+        $limit = $this->lookupLimit();
         $tickets=array();
         // Bail out of query is empty
         if (!$_REQUEST['q'])
@@ -52,6 +52,13 @@ class TicketsAjaxAPI extends AjaxController {
         if (strlen(Format::searchable($q)) < 3)
             return $this->encode(array());
 
+        // Ticket numbers and email addresses have direct lookup paths. Avoid
+        // building the full-text join and UNION for these unambiguous terms.
+        if (preg_match('/^\d+$/D', trim($q)))
+            return $this->lookupByNumber($limit, $visibility);
+        if (Validator::is_emailish($q))
+            return $this->lookupByEmail($limit, $visibility);
+
         global $ost;
         $hits = $ost->searcher->find($q, $hits, false, ['boolean' => $wildcard]);
 
@@ -62,10 +69,8 @@ class TicketsAjaxAPI extends AjaxController {
         elseif (preg_match('/(.*@.{2,})|(.{2,}@.*)/', $q, $T)) {
             $hits = $this->lookupByEmail($limit, $visibility, $hits);
         }
-        elseif (!$wildcard && !count($hits) && preg_match('`^[a-zA-Z0-9]+$`u', $q)) {
-            // Do wild-card fulltext search
-            $_REQUEST['q'] = $q.'*';
-            return $this->lookup(true);
+        else {
+            $retryWildcard = !$wildcard && preg_match('`^[a-zA-Z0-9]+$`u', $q);
         }
 
         // TODO: Why not aggregate based on relationship?
@@ -83,7 +88,7 @@ class TicketsAjaxAPI extends AjaxController {
                     'collaborators'=>$T['collaborators'],
                     'entries'=>$T['entries'],
                     'mergeType'=>Ticket::getMergeTypeByFlag($T['flags']),
-                    'children'=>count(Ticket::getChildTickets($T['ticket_id'])) > 0 ? true : false,
+                    'children'=>false,
                     'matches'=>$_REQUEST['q']);
             }
             else {
@@ -91,6 +96,13 @@ class TicketsAjaxAPI extends AjaxController {
                     'info'=>"$email ($count)", 'matches'=>$_REQUEST['q']);
             }
         }
+        if (!$tickets && !empty($retryWildcard)) {
+            // The first result query was empty. Retry without a separate
+            // COUNT(*) query over the full-text search and its joins.
+            $_REQUEST['q'] = $q.'*';
+            return $this->lookup(true);
+        }
+        $this->markChildren($tickets);
         $tickets = array_values($tickets);
 
         return $this->json_encode($tickets);
@@ -100,7 +112,7 @@ class TicketsAjaxAPI extends AjaxController {
         global $thisstaff;
 
         if (!$limit)
-            $limit = isset($_REQUEST['limit']) ? (int) $_REQUEST['limit']:25;
+            $limit = $this->lookupLimit();
 
         $tickets=array();
         // Bail out of query is empty
@@ -108,6 +120,8 @@ class TicketsAjaxAPI extends AjaxController {
             return $this->json_encode($tickets);
 
         $q = trim($_REQUEST['q']);
+        if (strlen(Format::searchable($q)) < 3)
+            return $this->json_encode($tickets);
 
         if (!$visibility)
             $visibility = $thisstaff->getTicketsVisibility();
@@ -140,19 +154,39 @@ class TicketsAjaxAPI extends AjaxController {
                 'collaborators'=>$T['collaborators'],
                 'entries'=>$T['entries'],
                 'mergeType'=>Ticket::getMergeTypeByFlag($T['flags']),
-                'children'=>count(Ticket::getChildTickets($T['ticket_id'])) > 0 ? true : false,
+                'children'=>false,
                 'matches'=>$_REQUEST['q']);
         }
+        $this->markChildren($tickets);
         $tickets = array_values($tickets);
 
         return $this->json_encode($tickets);
+    }
+
+    private function markChildren(&$tickets) {
+        $ticketIds = array();
+        foreach ($tickets as $key => $ticket) {
+            if (isset($ticket['ticket_id']))
+                $ticketIds[$ticket['ticket_id']] = $key;
+        }
+        if (!$ticketIds)
+            return;
+
+        $parents = Ticket::objects()
+            ->filter(array('ticket_pid__in' => array_keys($ticketIds)))
+            ->values_flat('ticket_pid')
+            ->distinct('ticket_pid');
+        foreach ($parents as $row) {
+            list($parentId) = $row;
+            $tickets[$ticketIds[$parentId]]['children'] = true;
+        }
     }
 
     function lookupByEmail($limit=false, $visibility=false, $matches=false) {
         global $thisstaff;
 
         if (!$limit)
-            $limit = isset($_REQUEST['limit']) ? (int) $_REQUEST['limit']:25;
+            $limit = $this->lookupLimit();
 
         $tickets=array();
         // Bail out of query is empty
@@ -160,6 +194,8 @@ class TicketsAjaxAPI extends AjaxController {
             return $this->json_encode($tickets);
 
         $q = trim($_REQUEST['q']);
+        if (strlen(Format::searchable($q)) < 3)
+            return $this->json_encode($tickets);
 
         if (!$visibility)
             $visibility = $thisstaff->getTicketsVisibility();
@@ -174,7 +210,9 @@ class TicketsAjaxAPI extends AjaxController {
                 'entries' => SqlAggregate::COUNT('thread__entries__id', true),
             ))
             ->filter($visibility)
-            ->filter(array('user__default_email__address__contains' => $q))
+            ->filter(filter_var($q, FILTER_VALIDATE_EMAIL) !== false
+                ? array('user__default_email__address' => $q)
+                : array('user__default_email__address__contains' => $q))
             ->order_by('user__default_email__address')
             ->limit($limit);
 
@@ -329,6 +367,8 @@ class TicketsAjaxAPI extends AjaxController {
                 || !$ticket->checkStaffPerm($thisstaff)
                 || !($user = User::lookup($ticket->getOwnerId())))
             Http::response(404, 'No such ticket/user');
+        if (!$thisstaff->hasPerm(User::PERM_EDIT))
+            Http::response(403, 'Permission Denied');
 
         $errors = array();
         if($user->updateInfo($_POST, $errors, true))
@@ -465,17 +505,21 @@ class TicketsAjaxAPI extends AjaxController {
 
     function updateMerge($ticket_id) {
         global $thisstaff;
+        if (!$thisstaff)
+            Http::response(403, 'Login required');
+        if (!($source = Ticket::lookup($ticket_id)))
+            Http::response(404, 'No such ticket');
+        if (!$source->checkStaffPerm($thisstaff))
+            Http::response(403, 'Permission denied');
 
         $info = array();
         $errors = array();
 
-        if ($_POST['dtids']) {
-            foreach($_POST['dtids'] as $key => $value) {
-                if (is_numeric($key) && $ticket = Ticket::lookup($value))
-                    $ticket->unlink();
-            }
+        if (!empty($_POST['dtids'])) {
+            if (!Ticket::unlinkAuthorized($_POST['dtids'], $thisstaff))
+                Http::response(403, 'Permission denied');
             Http::response(201, 'Successfully managed');
-        } elseif ($_POST['tids']) {
+        } elseif (!empty($_POST['tids'])) {
             if ($parent = Ticket::merge($_POST))
                 Http::response(201, 'Successfully managed');
             else
@@ -550,7 +594,9 @@ class TicketsAjaxAPI extends AjaxController {
         };
 
         include_once(INCLUDE_DIR.'class.canned.php');
-        if (!$cid || !($canned=Canned::lookup($cid)) || !$canned->isEnabled())
+        if (!$cid || !($canned=Canned::lookup($cid)) || !$canned->isEnabled()
+                || !array_key_exists($canned->getId(),
+                    Canned::responsesByDeptId($ticket->getDeptId())))
             Http::response(404, 'No such premade reply');
 
         return $canned->getFormattedResponse($format, $varReplacer);
@@ -925,7 +971,8 @@ class TicketsAjaxAPI extends AjaxController {
         if (!($ticket=Ticket::lookup($tid)))
             Http::response(404, __('No such ticket'));
 
-        if (!$ticket->checkStaffPerm($thisstaff, Ticket::PERM_RELEASE) && !$thisstaff->isManager())
+        if (!$ticket->checkStaffPerm($thisstaff, Ticket::PERM_RELEASE)
+                && !$thisstaff->isManager($ticket->getDept()))
             Http::response(403, __('Permission denied'));
 
         $errors = array();
@@ -1034,8 +1081,16 @@ class TicketsAjaxAPI extends AjaxController {
             $tickets = array();
             $title = strpos($_SERVER['PATH_INFO'], 'link') !== false ? 'link' : 'merge';
             $eventName = ($title && $title == 'link') ? 'linked' : 'merged';
-            $permission = ($title && $title == 'link') ? (Ticket::PERM_LINK) : (Ticket::PERM_MERGE);
-            $hasPermission = array();
+            $permission = ($title && $title == 'link') ? Ticket::PERM_LINK : Ticket::PERM_MERGE;
+            // Validate selections before rendering ticket details in the dialog.
+            if (!$ticketIds)
+                Http::response(400, 'No tickets selected');
+            foreach ($ticketIds as $id) {
+                if (!ctype_digit((string) $id) || (int) $id < 1
+                        || !($selected = Ticket::lookup($id))
+                        || !$selected->checkStaffPerm($thisstaff, $permission))
+                    Http::response(403, 'Permission denied');
+            }
             $parent = false;
 
             $tickets = Ticket::objects()
@@ -1045,8 +1100,6 @@ class TicketsAjaxAPI extends AjaxController {
                 list($ticket_id, $flags, $dept_id, $ticket_pid) = $ticket;
                 $mergeType = Ticket::getMergeTypeByFlag($flags);
                 $isParent = Ticket::isParentStatic($flags);
-                $role = $thisstaff->getRole($dept_id);
-                $hasPermission[] = $role->hasPerm($permission);
 
                 if (!$ticket)
                     continue;
@@ -1100,15 +1153,7 @@ class TicketsAjaxAPI extends AjaxController {
                  ->order_by($expr ?: 'sort');
             $ticket = Ticket::lookup($parent[0] ?: $ticket[0]);
 
-            // Generic permission check.
-            if (in_array(false, $hasPermission) && !$ticket->getThread()->isReferred()) {
-                $info['error'] = sprintf(
-                        __('You do not have permission to %1$s %2$s'),
-                        __($title),
-                        _N('the selected Ticket', 'the selected Tickets', $count));
-                $info = array_merge($info, Format::htmlchars($_POST));
-            } else
-                $info['action'] = sprintf('#tickets/%s/merge', $ticket->getId());
+            $info['action'] = sprintf('#tickets/%s/merge', $ticket->getId());
             break;
         case 'claim':
             $w = 'me';
@@ -1867,6 +1912,7 @@ class TicketsAjaxAPI extends AjaxController {
 
             if ($isvalid) {
                 $vars = $_POST;
+                unset($vars['attachments'], $vars['files']);
                 $vars['object_id'] = $ticket->getId();
                 $vars['object_type'] = ObjectModel::OBJECT_TYPE_TICKET;
                 $vars['default_formdata'] = $form->getClean();
@@ -1960,11 +2006,11 @@ class TicketsAjaxAPI extends AjaxController {
 
         if ($_POST) {
             $vars = $_POST;
+            unset($vars['attachments'], $vars['files']);
             switch ($_POST['a']) {
             case 'postnote':
                 $attachments = $note_attachments_form->getField('attachments')->getFiles();
-                $vars['files'] = array_merge(
-                    $vars['files'] ?: array(), $attachments);
+                $vars['files'] = $attachments;
                 if (($note=$task->postNote($vars, $errors, $thisstaff))) {
                     $msg=__('Note posted successfully');
                     // Clear attachment list
@@ -1979,8 +2025,7 @@ class TicketsAjaxAPI extends AjaxController {
                 break;
             case 'postreply':
                 $attachments = $reply_attachments_form->getField('attachments')->getFiles();
-                $vars['files'] = array_merge(
-                    $vars['files'] ?: array(), $attachments);
+                $vars['files'] = $attachments;
                 if (($response=$task->postReply($vars, $errors))) {
                     $msg=__('Update posted successfully');
                     // Clear attachment list
@@ -2026,6 +2071,11 @@ class TicketsAjaxAPI extends AjaxController {
 
         $errors = array();
         if ($_POST && is_array($_POST['fields'])) {
+            if ($queue->isSaved() && isset($_POST['save-changes'])
+                    && !$thisstaff->isAdmin()
+                    && !$queue->checkOwnership($thisstaff))
+                Http::response(403, 'Permission denied');
+
             // Cache export preferences
             $id = $queue->getId();
             $_SESSION['Export:Q'.$id]['fields'] = $_POST['fields'];

@@ -16,6 +16,7 @@
 require('staff.inc.php');
 
 require_once INCLUDE_DIR . 'class.report.php';
+require_once INCLUDE_DIR . 'class.export.php';
 
 if ($_POST['export']) {
     $report = new OverviewReport($_POST['start'], $_POST['period']);
@@ -35,9 +36,13 @@ if ($_POST['export']) {
         Http::download("stats-$group-$ts.csv", 'text/csv');
         $output = fopen('php://output', 'w');
         fputs($output, chr(0xEF) . chr(0xBB) . chr(0xBF));
-        fputcsv($output, $data['columns'], $delimiter, "\"", "");
+        fputcsv($output,
+            array_map(array('CsvExporter', 'escapeCell'), $data['columns']),
+            $delimiter, "\"", "");
         foreach ($data['data'] as $row)
-            fputcsv($output, $row, $delimiter, "\"", "");
+            fputcsv($output,
+                array_map(array('CsvExporter', 'escapeCell'), $row),
+                $delimiter, "\"", "");
         exit;
     }
 }

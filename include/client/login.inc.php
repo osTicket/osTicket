@@ -5,6 +5,7 @@ $email=Format::input($_POST['luser']?:$_GET['e']);
 $passwd=Format::input($_POST['lpasswd']?:$_GET['t']);
 
 $content = Page::lookupByType('banner-client');
+$imageOptions = $content ? $content->getInlineImageOptions() : [];
 
 if ($content) {
     list($title, $body) = $ost->replaceTemplateVariables(
@@ -15,8 +16,8 @@ if ($content) {
 }
 
 ?>
-<h1><?php echo Format::display($title); ?></h1>
-<p><?php echo Format::display($body); ?></p>
+<h1><?php echo Format::display($title, true, true, $imageOptions); ?></h1>
+<p><?php echo Format::display($body, true, true, $imageOptions); ?></p>
 <form action="login.php" method="post" id="clientLogin">
     <?php csrf_token(); ?>
 <div style="display:table-row">

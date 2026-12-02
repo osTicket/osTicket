@@ -16,6 +16,9 @@ require('staff.inc.php');
 require_once INCLUDE_DIR . 'class.organization.php';
 require_once INCLUDE_DIR . 'class.note.php';
 
+if (!$thisstaff->hasPerm(User::PERM_DIRECTORY))
+    Http::redirect('index.php');
+
 $org = null;
 if ($_REQUEST['id'] || $_REQUEST['org_id'])
     $org = Organization::lookup($_REQUEST['org_id'] ?: $_REQUEST['id']);
@@ -23,6 +26,11 @@ if ($_REQUEST['id'] || $_REQUEST['org_id'])
 if ($_POST) {
     switch ($_REQUEST['a']) {
     case 'import-users':
+        if (!$thisstaff->hasPerm(Organization::PERM_CREATE)
+                || !$thisstaff->hasPerm(User::PERM_CREATE)) {
+            $errors['err'] = __('Action denied. Contact admin for access');
+            break;
+        }
         if (!$org) {
             $errors['err'] = __('Organization ID must be specified for import');
             break;
@@ -36,7 +44,9 @@ if ($_POST) {
             $errors['err'] = $status;
         break;
     case 'remove-users':
-        if (!$org)
+        if (!$thisstaff->hasPerm(User::PERM_EDIT))
+            $errors['err'] = __('Action denied. Contact admin for access');
+        elseif (!$org)
             $errors['err'] = __('Trying to remove end users from an unknown organization');
         elseif (!$_POST['ids'] || !is_array($_POST['ids']) || !count($_POST['ids'])) {
             $errors['err'] = sprintf(__('You must select at least %s.'),
@@ -61,6 +71,11 @@ if ($_POST) {
         break;
 
     case 'mass_process':
+        if (strtolower($_POST['do']) == 'delete'
+                && !$thisstaff->hasPerm(Organization::PERM_DELETE)) {
+            $errors['err'] = __('Action denied. Contact admin for access');
+            break;
+        }
         if (!$_POST['ids'] || !is_array($_POST['ids']) || !count($_POST['ids'])) {
             $errors['err'] = sprintf(__('You must select at least %s.'),
                 __('one organization'));

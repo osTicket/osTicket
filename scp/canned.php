@@ -61,6 +61,9 @@ if ($_POST) {
         case 'update':
             if(!$canned) {
                 $errors['err']=sprintf(__('%s: Unknown or invalid'), __('canned response'));
+            } elseif (!Canned::staffCanManageDept($thisstaff,
+                    isset($_POST['dept_id']) ? $_POST['dept_id'] : 0)) {
+                $errors['dept_id'] = __('Action denied. Contact admin for access');
             } elseif($canned->update($_POST, $errors)) {
                 $msg=sprintf(__('Successfully updated %s.'),
                     __('this canned response'));
@@ -76,6 +79,7 @@ if ($_POST) {
 
                 // Attach inline attachments from the editor
                 $images = Draft::getAttachmentIds($_POST['response']);
+                $images = array_column($images, 'name', 'id');
                 $canned->attachments->keepOnlyFileIds($images, true);
 
                 // XXX: Handle nicely notifying a user that the draft was
@@ -93,6 +97,11 @@ if ($_POST) {
             }
             break;
         case 'create':
+            if (!Canned::staffCanManageDept($thisstaff,
+                    isset($_POST['dept_id']) ? $_POST['dept_id'] : 0)) {
+                $errors['dept_id'] = __('Action denied. Contact admin for access');
+                break;
+            }
             $premade = Canned::create();
             if ($premade->update($_POST,$errors)) {
                 $msg=sprintf(__('Successfully added %s.'), Format::htmlchars($_POST['title']));
@@ -120,11 +129,26 @@ if ($_POST) {
             if(!$_POST['ids'] || !is_array($_POST['ids']) || !count($_POST['ids'])) {
                 $errors['err']=sprintf(__('You must select at least %s.'), __('one canned response'));
             } else {
-                $count=count($_POST['ids']);
+                // Reject the entire batch before modifying any response.
+                $ids = array();
+                foreach ($_POST['ids'] as $id) {
+                    if (!(is_int($id) || is_string($id))
+                            || !ctype_digit((string) $id)
+                            || !($c = Canned::lookup($id))
+                            || !$c->staffCanAccess($thisstaff)) {
+                        $errors['err'] = __('Action denied. Contact admin for access');
+                        break;
+                    }
+                    $ids[] = $c->getId();
+                }
+                if ($errors)
+                    break;
+
+                $count=count($ids);
                 switch(strtolower($_POST['a'])) {
                     case 'enable':
                         $sql='UPDATE '.CANNED_TABLE.' SET isenabled=1 '
-                            .' WHERE canned_id IN ('.implode(',', db_input($_POST['ids'])).')';
+                            .' WHERE canned_id IN ('.implode(',', db_input($ids)).')';
                         if(db_query($sql) && ($num=db_affected_rows())) {
                             if($num==$count)
                                 $msg = sprintf(__('Successfully enabled %s'),
@@ -139,7 +163,7 @@ if ($_POST) {
                         break;
                     case 'disable':
                         $sql='UPDATE '.CANNED_TABLE.' SET isenabled=0 '
-                            .' WHERE canned_id IN ('.implode(',', db_input($_POST['ids'])).')';
+                            .' WHERE canned_id IN ('.implode(',', db_input($ids)).')';
                         if(db_query($sql) && ($num=db_affected_rows())) {
                             if($num==$count)
                                 $msg = sprintf(__('Successfully disabled %s'),
@@ -155,7 +179,7 @@ if ($_POST) {
                     case 'delete':
 
                         $i=0;
-                        foreach($_POST['ids'] as $k=>$v) {
+                        foreach($ids as $v) {
                             if(($c=Canned::lookup($v)) && $c->delete())
                                 $i++;
                         }

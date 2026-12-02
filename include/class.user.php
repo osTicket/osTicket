@@ -506,17 +506,25 @@ implements TemplateVariable, Searchable {
     }
 
     static function importCsv($stream, $defaults=array()) {
+        global $thisstaff;
         require_once INCLUDE_DIR . 'class.import.php';
 
         $importer = new CsvImporter($stream);
         $imported = 0;
+        // CLI imports have no staff session. A staff import must respect the
+        // separate permissions for creating and editing end users.
+        $canCreate = !$thisstaff || $thisstaff->hasPerm(self::PERM_CREATE);
+        $canEdit = !$thisstaff || $thisstaff->hasPerm(self::PERM_EDIT);
         try {
             db_autocommit(false);
             $records = $importer->importCsv(UserForm::getUserForm()->getFields(), $defaults);
             foreach ($records as $data) {
                 if (!Validator::is_email($data['email']) || empty($data['name']))
                     throw new ImportError('Both `name` and `email` fields are required');
-                if (!($user = static::fromVars($data, true, true)))
+                $existing = static::lookupByEmail($data['email']);
+                if (($existing && !$canEdit) || (!$existing && !$canCreate))
+                    throw new ImportError(__('Action denied. Contact admin for access'));
+                if (!($user = static::fromVars($data, $canCreate, $canEdit)))
                     throw new ImportError(sprintf(__('Unable to import user: %s'),
                         print_r(Format::htmlchars($data), true)));
                 $imported++;
@@ -538,6 +546,8 @@ implements TemplateVariable, Searchable {
     }
 
     function updateInfo($vars, &$errors, $staff=false) {
+        global $thisclient, $thisstaff;
+
         $isEditable = function ($f) use($staff) {
             return ($staff ? $f->isEditableToStaff() :
                     $f->isEditableToUsers());
@@ -546,6 +556,23 @@ implements TemplateVariable, Searchable {
         $forms = $this->getForms($vars, $isEditable);
         foreach ($forms as $entry) {
             $entry->setSource($vars);
+            // An authenticated client must verify a new address before it
+            // becomes the login, recovery, and notification destination.
+            if (!$staff && !$thisstaff && $thisclient
+                    && !$thisclient->isGuest()
+                    && $thisclient->getId() == $this->getId()
+                    && $entry->getDynamicForm()->get('type') == 'U'
+                    && ($email = $entry->getField('email'))
+                    && $isEditable($email)) {
+                $submitted = $email->getClean(false);
+                if ($submitted && strcasecmp($submitted,
+                        $this->getDefaultEmailAddress())) {
+                    $errors['email'] = __('Confirm a new email address before using it.');
+                    return false;
+                }
+                // The normal profile form may omit its disabled email field.
+                $email->setValue($this->getDefaultEmailAddress());
+            }
             if ($staff && !$entry->isValidForStaff(true))
                 $valid = false;
             elseif (!$staff && !$entry->isValidForClient(true))
@@ -572,6 +599,8 @@ implements TemplateVariable, Searchable {
         foreach ($forms as $entry) {
             $fields = $entry->getFields();
             foreach ($fields as $field) {
+                if (!$isEditable($field))
+                    continue;
                 $changes = $field->getChanges();
                 if ((is_array($changes) && $changes[0]) || $changes && !is_array($changes)) {
                     $type = array('type' => 'edited', 'key' => $field->getLabel());
@@ -1274,10 +1303,11 @@ class UserAccount extends VerySimpleModel {
         $_config = new Config('pwreset');
         $_config->set($vars['token'], 'c'.$this->getUser()->getId());
 
-        $email->send($this->getUser()->getEmail(),
+        $sent = $email->send($this->getUser()->getEmail(),
             Format::striptags($msg['subj']), $msg['body']);
 
-        return true;
+        // A transport rejection should not change the public password reset response.
+        return $template == 'pwreset-client' || (bool) $sent;
     }
 
     function __toString() {

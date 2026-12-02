@@ -640,8 +640,13 @@ class osTicket {
                 && strtolower($_SERVER['HTTPS']) == 'on')
             return true;
 
-        // Check if SSL was terminated by a loadbalancer
-        return (isset($_SERVER['HTTP_X_FORWARDED_PROTO'])
+        // Trust the forwarding header only from an explicitly named proxy.
+        // main.inc.php preserves the peer before replacing REMOTE_ADDR with
+        // the forwarded client address.
+        $peer = $_SERVER['OSTICKET_PROXY_PEER'] ?? $_SERVER['REMOTE_ADDR'] ?? null;
+        $proxies = array_diff(self::getTrustedProxies(), array('*'));
+        return ($peer && $proxies && Validator::check_ip($peer, $proxies)
+                && isset($_SERVER['HTTP_X_FORWARDED_PROTO'])
                 && !strcasecmp($_SERVER['HTTP_X_FORWARDED_PROTO'], 'https'));
     }
 

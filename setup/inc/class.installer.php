@@ -20,6 +20,7 @@ require_once INCLUDE_DIR.'class.i18n.php';
 class Installer extends SetupWizard {
 
     var $config;
+    var $helpdesk_url;
 
     function __construct($configfile) {
         $this->config =$configfile;
@@ -28,6 +29,10 @@ class Installer extends SetupWizard {
 
     function getConfigFile() {
         return $this->config;
+    }
+
+    function getHelpdeskUrl() {
+        return $this->helpdesk_url;
     }
 
     function config_exists() {
@@ -48,6 +53,7 @@ class Installer extends SetupWizard {
         $this->errors=$f=array();
 
         $f['name']          = array('type'=>'string',   'required'=>1, 'error'=>__('Name required'));
+        $f['helpdesk_url']  = array('type'=>'string',   'required'=>1, 'error'=>__('Helpdesk URL required'));
         $f['email']         = array('type'=>'email',    'required'=>1, 'error'=>__('Valid email required'));
         $f['fname']         = array('type'=>'string',   'required'=>1, 'error'=>__('First name required'));
         $f['lname']         = array('type'=>'string',   'required'=>1, 'error'=>__('Last name required'));
@@ -61,7 +67,22 @@ class Installer extends SetupWizard {
         $f['dbuser']        = array('type'=>'string',   'required'=>1, 'error'=>__('Username required'));
         $f['dbpass']        = array('type'=>'string',   'required'=>1, 'error'=>__('Password required'));
 
+        // The public request host is not a trustworthy source for the saved URL.
+        if (isset($vars['helpdesk_url']) && !is_string($vars['helpdesk_url']))
+            $vars['helpdesk_url'] = '';
         $vars = array_map('trim', $vars);
+
+        $url = $vars['helpdesk_url'] ?? '';
+        $parts = parse_url($url);
+        if (!filter_var($url, FILTER_VALIDATE_URL)
+                || !is_array($parts)
+                || !in_array(strtolower($parts['scheme'] ?? ''), array('http', 'https'), true)
+                || empty($parts['host'])
+                || isset($parts['user']) || isset($parts['pass'])
+                || isset($parts['query']) || isset($parts['fragment']))
+            $this->errors['helpdesk_url'] = __('Enter a valid HTTP or HTTPS helpdesk URL');
+        else
+            $this->helpdesk_url = rtrim($url, '/') . '/';
 
         if(!Validator::process($f,$vars,$this->errors) && !$this->errors['err'])
             $this->errors['err'] = sprintf('%s — %s',
@@ -76,8 +97,8 @@ class Installer extends SetupWizard {
         if(!$this->errors && strcasecmp($vars['passwd'],$vars['passwd2']))
             $this->errors['passwd2']=__('Passwords do not match');
 
-        //Check table prefix underscore required at the end!
-        if($vars['prefix'] && substr($vars['prefix'], -1)!='_')
+        // Prefix is used as an SQL identifier throughout installation.
+        if($vars['prefix'] && !preg_match('/\A[A-Za-z0-9_]+_\z/D', $vars['prefix']))
             $this->errors['prefix']=__('Bad prefix. Must have underscore (_) at the end. e.g \'ost_\'');
 
         //Make sure admin username is not very predictable. XXX: feels dirty but necessary
@@ -260,7 +281,7 @@ class Installer extends SetupWizard {
             'default_timezone' => $vars['timezone'] ?: date_default_timezone_get(),
             'admin_email'=>$vars['admin_email'],
             'schema_signature'=>$streams['core'],
-            'helpdesk_url'=>URL,
+            'helpdesk_url'=>$this->helpdesk_url,
             'helpdesk_title'=>Format::htmlchars($vars['name'], true)
         );
 
@@ -289,12 +310,12 @@ class Installer extends SetupWizard {
         //Rewrite the config file - MUST be done last to allow for installer recovery.
         $configFile = strtr($configFile, array(
             "define('OSTINSTALLED',FALSE);" => "define('OSTINSTALLED',TRUE);",
-            '%ADMIN-EMAIL' => $vars['admin_email'],
-            '%CONFIG-DBHOST' => $vars['dbhost'],
-            '%CONFIG-DBNAME' => $vars['dbname'],
-            '%CONFIG-DBUSER' => $vars['dbuser'],
-            '%CONFIG-DBPASS' => $vars['dbpass'],
-            '%CONFIG-PREFIX' => $vars['prefix'],
+            '%ADMIN-EMAIL' => addcslashes($vars['admin_email'], "\\'"),
+            '%CONFIG-DBHOST' => addcslashes($vars['dbhost'], "\\'"),
+            '%CONFIG-DBNAME' => addcslashes($vars['dbname'], "\\'"),
+            '%CONFIG-DBUSER' => addcslashes($vars['dbuser'], "\\'"),
+            '%CONFIG-DBPASS' => addcslashes($vars['dbpass'], "\\'"),
+            '%CONFIG-PREFIX' => addcslashes($vars['prefix'], "\\'"),
             '%CONFIG-SIRI' => Misc::randCode(32),
         ));
         if (!$fp || !ftruncate($fp,0) || !fwrite($fp,$configFile)) {

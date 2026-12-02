@@ -167,6 +167,39 @@ implements Searchable {
                     'thread_id'   => $this->getId()));
     }
 
+    /** Resolve a signed email reply against the sender's current access. */
+    static function getEmailSender($thread, $email) {
+        if (!$thread || !$email || !($object = $thread->getObject()))
+            return false;
+
+        $user = User::lookupByEmail($email);
+        if ($object instanceof Ticket && $user) {
+            if ($user->getId() == $object->getUserId())
+                return array('userClass' => 'U', 'userId' => $user->getId(),
+                    'staffId' => 0);
+
+            // ACTIVE controls outbound notifications; passive collaborators
+            // are still members of the ticket thread and may reply.
+            $collaborator = Collaborator::lookup(array(
+                'user_id' => $user->getId(),
+                'thread_id' => $thread->getId(),
+            ));
+            if ($collaborator)
+                return array('userClass' => 'C', 'userId' => $user->getId(),
+                    'staffId' => 0);
+        }
+
+        if (($staffId = Staff::getIdByEmail($email))
+            && ($staff = Staff::lookup($staffId))
+            && $staff->isActive()
+            && ($object instanceof Ticket || $object instanceof Task)
+            && $object->checkStaffPerm($staff))
+            return array('userClass' => 'S', 'staffId' => $staffId,
+                'userId' => 0);
+
+        return false;
+    }
+
     function addCollaborator($user, $vars, &$errors, $event=true) {
         global $cfg, $thisstaff;
 
@@ -308,6 +341,26 @@ implements Searchable {
                     'object_type'   => $type));
     }
 
+    private static function staffReferralCriteria(Staff $staff, $strict=false) {
+        yield array('object_type' => ObjectModel::OBJECT_TYPE_STAFF,
+            'object_id' => $staff->getId());
+        if ($strict)
+            return;
+        if ($depts = $staff->getDepts())
+            yield array('object_type' => ObjectModel::OBJECT_TYPE_DEPT,
+                'object_id__in' => $depts);
+        if ($teams = $staff->getTeams())
+            yield array('object_type' => ObjectModel::OBJECT_TYPE_TEAM,
+                'object_id__in' => $teams);
+    }
+
+    static function referralsForStaff(Staff $staff) {
+        $targets = Q::any(array());
+        foreach (self::staffReferralCriteria($staff) as $criteria)
+            $targets->add(new Q($criteria));
+        return ThreadReferral::objects()->filter($targets);
+    }
+
     function isReferred($to=null, $strict=false) {
 
         if (is_null($to) || !$this->referrals)
@@ -315,28 +368,10 @@ implements Searchable {
 
         switch (true) {
         case $to instanceof Staff:
-            // Referred to the staff
-            if ($this->getReferral($to->getId(),
-                        ObjectModel::OBJECT_TYPE_STAFF))
-                return true;
-
-            // Strict check only checks the Agent
-            if ($strict)
-                return false;
-
-            // Referred to staff's department
-            if ($this->referrals->findFirst(array(
-                   'object_id__in' => $to->getDepts(),
-                   'object_type'   => ObjectModel::OBJECT_TYPE_DEPT)))
-                return true;
-
-            // Referred to staff's teams
-            if ($to->getTeams() && $this->referrals->findFirst(array(
-                            'object_id__in' => $to->getTeams(),
-                            'object_type'   => ObjectModel::OBJECT_TYPE_TEAM
-                            )))
-                return true;
-
+            foreach (self::staffReferralCriteria($to, $strict) as $criteria) {
+                if ($this->referrals->findFirst($criteria))
+                    return true;
+            }
             return false;
             break;
         case $to instanceof Team:
@@ -710,13 +745,11 @@ implements Searchable {
             if (isset($mid_info['uid'])
                 && @$mid_info['threadId']
                 && ($t = Thread::lookup($mid_info['threadId']))
+                && ($sender = self::getEmailSender($t, $mailinfo['email']))
             ) {
-                if (@$mid_info['userId']) {
-                    $mailinfo['userId'] = $mid_info['userId'];
-                }
-                elseif (@$mid_info['staffId']) {
-                    $mailinfo['staffId'] = $mid_info['staffId'];
-                }
+                // The marker locates the thread, but its recipient ID is
+                // not proof of who sent this inbound email.
+                $mailinfo = array_merge($mailinfo, $sender);
                 // ThreadEntry was positively identified
                 return $t;
             }
@@ -954,7 +987,8 @@ implements TemplateVariable {
                         $body .= $f->getData();
             }
             $this->_body = ThreadEntryBody::fromFormattedText($body, $this->format,
-                array('balanced' => $this->hasFlag(self::FLAG_BALANCED))
+                array('balanced' => $this->hasFlag(self::FLAG_BALANCED),
+                    'image_options' => ['type' => 'H', 'object_id' => $this->getId()])
             );
         }
         return $this->_body;
@@ -1279,7 +1313,7 @@ implements TemplateVariable {
         $json = array();
         foreach ($this->attachments as $att) {
             $json[$att->file->getKey()] = array(
-                'download_url' => $att->file->getDownloadUrl(),
+                'download_url' => $att->file->getDownloadUrl(['id' => $att->getId()]),
                 'filename' => $att->getFilename(),
             );
         }
@@ -1299,7 +1333,7 @@ implements TemplateVariable {
 
             $str .= sprintf(
                 '<a class="Icon file no-pjax" href="%s" target="%s">%s</a>%s&nbsp;%s',
-                $att->file->getDownloadUrl(), $target,
+                $att->file->getDownloadUrl(['id' => $att->getId()]), $target,
                 Format::htmlchars($att->file->name), $size, $separator);
         }
 
@@ -1461,26 +1495,11 @@ implements TemplateVariable {
                 && @$mid_info['entryId']
                 && ($t = ThreadEntry::lookup($mid_info['entryId']))
                 && ($t->thread_id == $mid_info['threadId'])
+                && ($sender = Thread::getEmailSender($t->getThread(),
+                    $mailinfo['email']))
             ) {
-                if (@$mid_info['userId']) {
-                    $mailinfo['userId'] = $mid_info['userId'];
-
-                    $user = User::lookupByEmail($mailinfo['email']);
-                    if ($user && $mailinfo['userId'] != $user->getId())
-                      $mailinfo['userId'] = $user->getId();
-                }
-                elseif (@$mid_info['staffId']) {
-                    $mailinfo['staffId'] = $mid_info['staffId'];
-
-                    $staffId = Staff::getIdByEmail($mailinfo['email']);
-                    if ($staffId && $mailinfo['staffId'] != $staffId)
-                      $mailinfo['staffId'] = $staffId;
-                }
-
-                // Capture the user type
-                if (@$mid_info['userClass'])
-                    $mailinfo['userClass'] = $mid_info['userClass'];
-
+                // The signed recipient is a routing hint, not the author.
+                $mailinfo = array_merge($mailinfo, $sender);
 
                 // ThreadEntry was positively identified
                 return $t;
@@ -1494,7 +1513,10 @@ implements TemplateVariable {
                     $possibles)))
                     ->first()
                 )
+                && ($sender = Thread::getEmailSender($entry->getThread(),
+                    $mailinfo['email']))
          ) {
+            $mailinfo = array_merge($mailinfo, $sender);
             $mailinfo['passive'] = true;
             return $entry;
         }
@@ -1515,12 +1537,17 @@ implements TemplateVariable {
                 //Lookup the user using the email address
                 && ($user = User::lookup(array('emails__address' => $mailinfo['email'])))) {
             //We have a valid ticket and user
+            $c = null;
             if ($ticket->getUserId() == $user->getId() //owner
+                    // A passive collaborator can reply without subscribing
+                    // to future agent responses.
                     ||  ($c = Collaborator::lookup( // check if collaborator
                             array('user_id' => $user->getId(),
                                   'thread_id' => $ticket->getThreadId())))) {
 
                 $mailinfo['userId'] = $user->getId();
+                $mailinfo['staffId'] = 0;
+                $mailinfo['userClass'] = $c ? 'C' : 'U';
                 return $ticket->getLastMessage();
             }
         }
@@ -1653,7 +1680,12 @@ implements TemplateVariable {
                 $vars['body'] = new TextThreadEntryBody($vars['body']);
         }
 
-        if (!($body = Format::strip_emoticons($vars['body']->getClean())))
+        $webClient = isset($vars['origin'])
+            && !strcasecmp($vars['origin'], 'Web')
+            && $vars['userId'] && !$vars['staffId'];
+        $clean = $webClient && $vars['body'] instanceof HtmlThreadEntryBody
+            ? $vars['body']->getClean(true) : $vars['body']->getClean();
+        if (!($body = Format::strip_emoticons($clean)))
             $body = '-'; //Special tag used to signify empty message as stored.
 
         // Ensure valid external images
@@ -1716,6 +1748,11 @@ implements TemplateVariable {
             $entry->ip_address = $vars['ip_address'];
 
         /************* ATTACHMENTS *****************/
+        $clientAttachmentsDisabled = $webClient
+            && !empty($vars['attachments_disabled']);
+        if ($clientAttachmentsDisabled)
+            $vars['files'] = $vars['attachments'] = array();
+
         // Drop stripped email inline images
         if ($vars['attachments']) {
             foreach ($vars['body']->getStrippedImages() as $cid) {
@@ -1731,7 +1768,8 @@ implements TemplateVariable {
         // Handle extracted embedded images (<img src="data:base64,..." />).
         // The extraction has already been performed in the ThreadEntryBody
         // class. Here they should simply be added to the attachments list
-        if ($atts = $vars['body']->getEmbeddedHtmlImages()) {
+        if (!$clientAttachmentsDisabled
+                && ($atts = $vars['body']->getEmbeddedHtmlImages())) {
             if (!is_array($vars['attachments']))
                 $vars['attachments'] = array();
             foreach ($atts as $info) {
@@ -1739,26 +1777,53 @@ implements TemplateVariable {
             }
         }
 
+        $emailMessage = isset($vars['origin'])
+            && !strcasecmp($vars['origin'], 'Email');
+        $allowedFileIds = null;
+        if ($webClient || $emailMessage) {
+            $allowedFileIds = array();
+        }
+        if ($webClient && !$clientAttachmentsDisabled) {
+            $thread = Thread::lookup($vars['threadId']);
+            $ticket = $thread ? $thread->getObject() : null;
+            $draft = isset($vars['draft_id']) && is_numeric($vars['draft_id'])
+                ? Draft::lookup($vars['draft_id']) : null;
+            $references = Draft::getClientAttachmentReferences(
+                $ticket instanceof Ticket ? $ticket->getId() : 0, $draft);
+            // The file-upload widget has already checked these IDs against
+            // the current session before passing them to this method.
+            foreach ((array) $vars['files'] as $file) {
+                if ($file instanceof AttachmentFile)
+                    $allowedFileIds[$file->getId()] = true;
+                elseif (is_array($file) && isset($file['id']))
+                    $allowedFileIds[$file['id']] = true;
+            }
+            list($body, $allowedFileIds) = Draft::resolveClientImages($body, $references, $allowedFileIds);
+        }
+
         $attached_files = array();
+        $imageCids = $entry->format == 'html' ? Format::getInlineImageCids($body) : array();
+        $inlineKeys = array();
         foreach (array(
             // Web uploads and canned attachments
             $vars['files'],
             // Emailed or API attachments
             $vars['attachments'],
             // Inline images (attached to the draft)
-            Draft::getAttachmentIds($body),
+            Draft::getAttachmentIds($body, $allowedFileIds),
         ) as $files
         ) {
             if (is_array($files)) {
                 // Detect *inline* email attachments
                 foreach ($files as $i=>$a) {
                     if (isset($a['cid']) && $a['cid']
-                            && strpos($body, 'cid:'.$a['cid']) !== false)
+                            && in_array($a['cid'], $imageCids, true))
                         $files[$i]['inline'] = true;
                 }
                 foreach ($entry->normalizeFileInfo($files) as $F) {
                     if (!empty($F['inline'])
-                            && (!isset($F['file']) || !$F['file']->isInlineSafeImage()))
+                            && (!($file = AttachmentFile::lookup($F['id']))
+                                || !$file->isInlineSafeImage()))
                         $F['inline'] = false;
 
                     // Deduplicate on the `key` attribute. The key is
@@ -1768,20 +1833,21 @@ implements TemplateVariable {
             }
         }
 
-        // Change <img src="cid:"> inside the message to point to a unique
-        // hash-code for the attachment. Since the content-id will be
-        // discarded, only the unique hash-code (key) will be available to
-        // retrieve the image later
-        foreach ($attached_files as $key => $a) {
-            if (empty($a['inline']))
-                continue;
-
-            if (isset($a['cid']) && $a['cid']) {
-                $body = preg_replace('/src=("|\'|\b)(?:cid:)?'
-                    . preg_quote($a['cid'], '/').'\1/i',
-                    'src="cid:'.$key.'"', $body);
+        // Map this message's MIME Content-IDs to their stored file keys.
+        // Only inline image sources refer to files. CID-like prose is text.
+        foreach ($attached_files as $key => $file) {
+            if (!empty($file['inline'])) {
+                $inlineKeys[strtolower($key)] = $key;
+                if (!empty($file['cid']))
+                    $inlineKeys[strtolower($file['cid'])] = $key;
             }
         }
+        if ($entry->format == 'html')
+            $body = Format::mapCidImages($body, function($cid) use ($inlineKeys, $allowedFileIds) {
+                if (isset($inlineKeys[strtolower($cid)]))
+                    return 'src="cid:'.$inlineKeys[strtolower($cid)].'"';
+                return $allowedFileIds === null ? null : 'src=""';
+            });
 
         // Set body here after it was rewritten to capture the stored file
         // keys (above)
@@ -2018,7 +2084,7 @@ class ThreadEvent extends VerySimpleModel {
             ),
             'event' => array(
                 'constraint' => array(
-                    'event_id' => 'Event.id',
+                    'event_id' => 'ThreadEventType.id',
                 ),
                 'null' => true,
             ),
@@ -2115,7 +2181,7 @@ class ThreadEvent extends VerySimpleModel {
                     if ($hideName && $self->agent && $mode == self::MODE_CLIENT)
                         $name = __('Staff');
                     else
-                        $name = $self->getUserName();
+                        $name = Format::htmlchars($self->getUserName());
                     if ($cfg->isAvatarsEnabled()
                             && ($avatar = $self->getAvatar()))
                         $name = $avatar.$name;
@@ -2238,14 +2304,14 @@ class ThreadEvent extends VerySimpleModel {
                     $subclasses[$class::$state] = $class;
             }
         }
-        $this->state = Event::getNameById($this->event_id);
+        $this->state = ThreadEventType::getNameById($this->event_id);
         if (!($class = $subclasses[$this->state]))
             return $this;
         return new $class($this->ht);
     }
 }
 
-class Event extends VerySimpleModel {
+class ThreadEventType extends VerySimpleModel {
     static $meta = array(
         'table' => EVENT_TABLE,
         'pk' => array('id'),
@@ -2319,9 +2385,13 @@ class Event extends VerySimpleModel {
     }
 }
 
+// Preserve the legacy model name for plugins when PHP has not claimed it.
+if (!class_exists('Event', false))
+    class_alias('ThreadEventType', 'Event');
+
 class ThreadEvents extends InstrumentedList {
     function annul($event) {
-        $event_id = Event::getIdByName($event);
+        $event_id = ThreadEventType::getIdByName($event);
         $this->queryset
             ->filter(array('event_id' => $event_id))
             ->update(array('annulled' => 1));
@@ -2378,7 +2448,7 @@ class ThreadEvents extends InstrumentedList {
             }
         }
         $event->username = $username;
-        $event->event_id = Event::getIdByName($state);
+        $event->event_id = ThreadEventType::getIdByName($state);
 
         if ($data) {
             if (is_array($data))
@@ -2835,10 +2905,12 @@ class ThreadEntryBody /* extends SplString */ {
         }
     }
 
-    static function clean($text, $format=null) {
+    static function clean($text, $format=null, $clientImages=false) {
         global $cfg;
         $format = $format ?: ($cfg->isRichTextEnabled() ? 'html' : 'text');
         $body = static::fromFormattedText($text, $format);
+        if ($clientImages && $body instanceof HtmlThreadEntryBody)
+            return $body->getClean(true);
         return $body->getClean();
     }
 }
@@ -2878,31 +2950,69 @@ class TextThreadEntryBody extends ThreadEntryBody {
 class HtmlThreadEntryBody extends ThreadEntryBody {
     function __construct($body, $options=array()) {
         if (!isset($options['strip-embedded']) || $options['strip-embedded'])
-            $body = $this->extractEmbeddedHtmlImages($body);
+            $body = $this->extractEmbeddedHtmlImages($body,
+                $options['attachment-config'] ?? false);
         parent::__construct($body, 'html', $options);
     }
 
-    function extractEmbeddedHtmlImages($body) {
+    function extractEmbeddedHtmlImages($body, $config=false) {
+        global $cfg;
+
+        if (stripos((string) $body, 'data:') === false)
+            return $body;
+
+        if (!$config)
+            $config = array(
+                'attachments' => $cfg->allowAttachments(),
+                'size' => $cfg->getMaxFileSize(),
+                'extensions' => $cfg->getAllowedFileTypes(),
+            );
+        $field = new FileUploadField(array('configuration' => $config));
+        $limit = (int) $field->getConfiguration()['size'];
+        $extensions = array(
+            'image/gif' => 'gif',
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/webp' => 'webp',
+        );
         $self = $this;
-        return preg_replace_callback('/src="(data:[^"]+)"/',
-        function ($m) use ($self) {
-            $info = Format::parseRfc2397($m[1], false, false);
+        return preg_replace_callback(
+            "~(?<![\\w-])src\\s*=\\s*(?:([\"'])(data:[^\"']+)\\1|(data:[^\\s>]+))~i",
+        function ($m) use ($self, $config, $field, $limit, $extensions) {
+            $uri = 'data:'.substr(!empty($m[2]) ? $m[2] : $m[3], 5);
+            if (empty($config['attachments']) || $limit <= 0
+                    || strlen($uri) > $limit * 2 + 1024
+                    || strpos($uri, ',') === false)
+                return '';
+
+            $info = Format::parseRfc2397($uri, false, false);
+            $type = strtolower($info['type']);
+            if (!isset($extensions[$type]) || !is_string($info['data'])
+                    || strlen($info['data']) > $limit)
+                return '';
+
+            $image = @getimagesizefromstring($info['data']);
+            if (!$image || $image['mime'] !== $type)
+                return '';
+
+            $info['name'] = 'image'.Misc::randCode(4).'.'.$extensions[$type];
+            if (!$field->isValidFileType($info['name'], $type))
+                return '';
+
             $info['cid'] = 'img'.Misc::randCode(12);
-            list(,$type) = explode('/', $info['type'], 2);
-            $info['name'] = 'image'.Misc::randCode(4).'.'.$type;
             $self->embedded_images[] = $info;
             return 'src="cid:'.$info['cid'].'"';
         }, $body);
     }
 
-    function getClean() {
+    function getClean($clientImages=false) {
         global $thisclient, $thisstaff;
 
         $clean = ($thisstaff || $thisclient)
                 ? Format::editor_spacing(parent::getClean())
                 : parent::getClean();
 
-        return Format::sanitize($clean);
+        return Format::sanitize($clean, false, false, $clientImages);
     }
 
     function getSearchable() {
@@ -2925,13 +3035,17 @@ class HtmlThreadEntryBody extends ThreadEntryBody {
         if ($this->isEmpty())
             return '(empty)';
 
+        // Older entries may have been stored before the sanitizer rejected
+        // malformed style tags. Recheck them before rendering or exporting.
+        $body = Format::sanitize($this->body);
         switch ($output) {
         case 'email':
-            return $this->body;
+            return $body;
         case 'pdf':
-            return Format::clickableurls(Format::stripExternalImages($this->body, true));
+            return Format::clickableurls(Format::stripExternalImages($body, true));
         default:
-            return Format::display($this->body, true, !$this->options['balanced']);
+            return Format::display($body, true, !$this->options['balanced'],
+                $this->options['image_options'] ?? []);
         }
     }
 }

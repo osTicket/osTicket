@@ -109,7 +109,7 @@ if ($_POST)
                       <?php } ?>
                       <i class="icon-user"></i>
                       <span id="user-name"><?php echo Format::htmlchars($user->getName()); ?></span>
-                      &lt;<span id="user-email"><?php echo $user->getEmail(); ?></span>&gt;
+                      &lt;<span id="user-email"><?php echo Format::htmlchars($user->getEmail()); ?></span>&gt;
                     </a>
                     <a class="inline button" style="overflow:inherit" href="#"
                     onclick="javascript:
@@ -401,7 +401,7 @@ if ($_POST)
                 <textarea
                     class="<?php if ($cfg->isRichTextEnabled()) echo 'richtext';
                         ?> draft draft-delete" data-signature="<?php
-                        echo Format::viewableImages(Format::htmlchars($signature, true)); ?>"
+                        echo Format::viewableImages($signature, [], true); ?>"
                     data-signature-field="signature" data-dept-field="deptId"
                     placeholder="<?php echo __('Initial response for the ticket'); ?>"
                     name="response" id="response" cols="21" rows="8"
@@ -494,14 +494,10 @@ print $response_form->getField('attachments')->render();
 <script type="text/javascript">
 $(function() {
     $('input#user-email').typeahead({
+        minLength: 3,
+        delay: 500,
         source: function (typeahead, query) {
-            $.ajax({
-                url: "ajax.php/users?q="+query,
-                dataType: 'json',
-                success: function (data) {
-                    typeahead.process(data);
-                }
-            });
+            requestAutocompleteLookup(typeahead, query, 'ajax.php/users');
         },
         onselect: function (obj) {
             $('#uid').val(obj.id);

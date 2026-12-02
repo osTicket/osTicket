@@ -3292,6 +3292,9 @@ class DepartmentField extends ChoiceField {
         $depts = $config['hideDisabled'] ? Dept::getDepartments(array('activeonly' => true)) :
             Dept::getDepartments(null, true, Dept::DISPLAY_DISABLED);
 
+        if (!empty($config['showAllDepartments']))
+            return $depts;
+
         //get staff depts based on permissions
         if ($staff) {
             $active = $staff->getDepartmentNames(true);
@@ -3898,7 +3901,7 @@ class FileUploadField extends FormField {
     /**
      * Called from the ajax handler for async uploads via web clients.
      */
-    function ajaxUpload($bypass=false) {
+    function ajaxUpload() {
         $config = $this->getConfiguration();
 
         $files = AttachmentFile::format($_FILES['upload'],
@@ -3913,20 +3916,28 @@ class FileUploadField extends FormField {
         if (!self::isValidFile($file, $config['strictmimecheck']))
             Http::response(413, 'Invalid File');
 
-        if (!$bypass && !$this->isValidFileType($file['name'], $file['type']))
+        if (!$this->isValidFileType($file['name'], $file['type']))
             Http::response(415, 'File type is not allowed');
 
         $config = $this->getConfiguration();
-        if (!$bypass && $file['size'] > $config['size'])
+        if ($file['size'] > $config['size'])
             Http::response(413, 'File is too large');
 
-        if (!($F = AttachmentFile::upload($file)))
+        require_once(INCLUDE_DIR.'class.uploadlimit.php');
+        if (!AnonymousUploadLimiter::reserve($file['size']))
+            Http::response(429, 'Upload limit reached. Please try again later.');
+
+        // A portal preview needs its own detached file until the form is saved.
+        global $thisstaff;
+        if (!($F = AttachmentFile::upload($file, 'T', (bool) $thisstaff)))
             Http::response(500, 'Unable to store file: '. $file['error']);
 
         $id = $F->getId();
 
         // This file is allowed for attachment in this session
         $_SESSION[':uploadedFiles'][$id] = $F->getName();
+        if ($config['strictmimecheck'])
+            $_SESSION[':strictUploadedFiles'][$id] = true;
 
         return $id;
     }
@@ -3947,6 +3958,10 @@ class FileUploadField extends FormField {
         if ($file['size'] > $config['size'])
             throw new FileUploadError(__('File size is too large'));
 
+        require_once(INCLUDE_DIR.'class.uploadlimit.php');
+        if (!AnonymousUploadLimiter::reserve($file['size']))
+            Http::response(429, 'Upload limit reached. Please try again later.');
+
         return AttachmentFile::upload($file);
     }
 
@@ -3955,6 +3970,10 @@ class FileUploadField extends FormField {
      * sent other than via web upload
      */
     function uploadAttachment(&$file) {
+        // Ignore submitted storage metadata; file creation controls these values.
+        foreach (array('tmp_name', 'key', 'signature', 'id', 'bk', 'attrs') as $k)
+            unset($file[$k]);
+
         if (!$this->isValidFileType($file['name'], $file['type']))
             throw new FileUploadError(__('File type is not allowed'));
 
@@ -4026,12 +4045,45 @@ class FileUploadField extends FormField {
         if (!isset($this->attachments) && ($a = $this->getAnswer())
             && ($e = $a->getEntry()) && ($e->get('id'))
         ) {
-            $this->attachments = GenericAttachments::forIdAndType(
-                // Combine the field and entry ids to make the key
-                sprintf('%u', abs(crc32('E'.$this->get('id').$e->get('id')))),
-                'E');
+            // The legacy CRC key is not unique: distinct field/entry pairs
+            // can produce the same input (or collide as CRC32 values). The
+            // saved answer's file IDs are the ownership boundary.
+            $key = sprintf('%u', abs(crc32('E'.$this->get('id').$e->get('id'))));
+            $files = $a->get('value');
+            $files = is_array($files) ? $files : JsonDataParser::decode($files);
+            $ids = is_array($files) ? array_filter(array_map('intval',
+                array_keys($files))) : array();
+            $criteria = array('object_id' => $key, 'type' => 'E');
+            $query = Attachment::objects()->filter($criteria)->filter(
+                $ids ? array('file_id__in' => $ids) : array('file_id' => 0));
+            $this->attachments = new GenericAttachments(
+                array('Attachment', $criteria), $query);
         }
         return $this->attachments ?: array();
+    }
+
+    /** A colliding answer may still own the same attachment reference. */
+    private function hasOtherAttachmentOwner($fileId) {
+        if (!($answer = $this->getAnswer())
+                || !($entry = $answer->getEntry()))
+            return false;
+
+        $key = (int) sprintf('%u', abs(crc32('E'.$this->get('id').$entry->get('id'))));
+        $entryId = (int) $entry->get('id');
+        $fieldId = (int) $this->get('id');
+        $sql = 'SELECT answer.entry_id, answer.field_id, answer.value'
+            .' FROM '.FORM_ANSWER_TABLE.' answer'
+            ." WHERE CRC32(CONCAT('E', answer.field_id, answer.entry_id))=$key"
+            ." AND NOT (answer.entry_id=$entryId AND answer.field_id=$fieldId)";
+        if (!($result = db_query($sql)))
+            // Preserve the reference if ownership cannot be resolved.
+            return true;
+        while ($row = db_fetch_array($result)) {
+            $files = JsonDataParser::decode($row['value']);
+            if (is_array($files) && array_key_exists($fileId, $files))
+                return true;
+        }
+        return false;
     }
 
     function setAttachments(GenericAttachments $att) {
@@ -4117,7 +4169,13 @@ class FileUploadField extends FormField {
     function to_database($value) {
         $this->getAttachments();
         if (isset($this->attachments) && $this->attachments) {
-            $this->attachments->keepOnlyFileIds($value);
+            $keepers = (array) $value;
+            foreach ($this->attachments as $attachment) {
+                if (!isset($keepers[$attachment->file_id])
+                        && $this->hasOtherAttachmentOwner($attachment->file_id))
+                    $keepers[$attachment->file_id] = $attachment->getFilename();
+            }
+            $this->attachments->keepOnlyFileIds($keepers);
         }
         return JsonDataEncoder::encode($value) ?? NULL;
     }
@@ -4134,7 +4192,7 @@ class FileUploadField extends FormField {
         $links = array();
         foreach ($this->getAttachments() as $a) {
             $links[] = sprintf('<a class="no-pjax" href="%s"><i class="icon-paperclip icon-flip-horizontal"></i> %s</a>',
-                Format::htmlchars($a->file->getDownloadUrl()),
+                Format::htmlchars($a->file->getDownloadUrl(['id' => $a->getId()])),
                 Format::htmlchars($a->getFilename()));
         }
         return implode('<br/>', $links);
@@ -4149,9 +4207,9 @@ class FileUploadField extends FormField {
     }
 
     function db_cleanup($field=false) {
-        if ($this->getAttachments()) {
-            $this->attachments->deleteAll();
-        }
+        foreach ($this->getAttachments() as $attachment)
+            if (!$this->hasOtherAttachmentOwner($attachment->file_id))
+                $attachment->delete();
     }
 
     function asVar($value, $id=false) {
@@ -5258,7 +5316,18 @@ class FileUploadWidget extends Widget {
         );
         $maxfilesize = ($config['size'] ?: 1048576) / 1048576;
         $files = array();
-        $new = $this->field->getClean(false);
+        // Form data can be populated from a help-topic GET request. Only
+        // render download links for files already attached to this field or
+        // explicitly made available in the current upload session.
+        $allowed = array();
+        foreach ($this->field->getAttachments() as $attachment)
+            $allowed[$attachment->file_id] = true;
+        foreach (array(':uploadedFiles', ':cannedFiles') as $key) {
+            if (isset($_SESSION[$key]) && is_array($_SESSION[$key]))
+                $allowed += array_fill_keys(array_keys($_SESSION[$key]), true);
+        }
+        $new = array_intersect_key((array) $this->field->getClean(false),
+                $allowed);
 
         foreach ($this->field->getAttachments() as $att) {
             unset($new[$att->file_id]);
@@ -5267,7 +5336,7 @@ class FileUploadWidget extends Widget {
                 'name' => $att->getFilename(),
                 'type' => $att->file->getType(),
                 'size' => $att->file->getSize(),
-                'download_url' => $att->file->getDownloadUrl(),
+                'download_url' => $att->file->getDownloadUrl(['id' => $att->getId()]),
             );
         }
 
@@ -5291,7 +5360,13 @@ class FileUploadWidget extends Widget {
         }
 
         //see if the attachment is saved in the session for this specific field
-        if ($sessionAttachment = $_SESSION[':form-data'][$this->field->get('name')]) {
+        $sessionAttachment = isset($_SESSION[':form-data'][$this->field->get('name')])
+            ? $_SESSION[':form-data'][$this->field->get('name')] : array();
+        if (is_array($sessionAttachment))
+            $sessionAttachment = array_intersect_key($sessionAttachment, $allowed);
+        else
+            $sessionAttachment = array();
+        if ($sessionAttachment) {
             $F = AttachmentFile::objects()
                 ->filter(array('id__in' => array_keys($sessionAttachment)))
                 ->all();
@@ -5351,10 +5426,17 @@ class FileUploadWidget extends Widget {
     }
 
     function getValue() {
+        global $thisstaff;
+
         $ids = array();
+        $config = $this->field->getConfiguration();
         // Handle manual uploads (IE<10)
         if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_FILES[$this->name])) {
-            foreach (AttachmentFile::format($_FILES[$this->name]) as $file) {
+            $uploads = AttachmentFile::format($_FILES[$this->name]) ?: array();
+            if (!$thisstaff && $config['max']
+                    && count($uploads) + count($this->field->getAttachments()) > $config['max'])
+                Http::response(422, 'Too many attachments for this field');
+            foreach ($uploads as $file) {
                 try {
                     $F = $this->field->uploadFile($file);
                     $ids[$F->getId()] = $F->getName();
@@ -5395,10 +5477,38 @@ class FileUploadWidget extends Widget {
         if (isset($_SESSION[':cannedFiles']))
            $allowed += $_SESSION[':cannedFiles'];
 
+        $existing = array();
+        foreach ($this->field->getAttachments() as $attachment) {
+            if ($attachment && ($stored = $attachment->getFile()))
+                $existing[$stored->getId()] = true;
+        }
+
+        $submitted = array_intersect_key($files, $allowed);
+        $new = array_diff_key($submitted, $existing);
+        if (!$thisstaff && $config['max'] && count($submitted) > $config['max']
+                && $new)
+            Http::response(422, 'Too many attachments for this field');
+
+        $storedFiles = array();
+        if (!$thisstaff && $new) {
+            foreach (AttachmentFile::objects()
+                ->filter(array('id__in' => array_keys($new))) as $stored)
+                $storedFiles[$stored->getId()] = $stored;
+        }
+
         // Parse the files and make sure it's allowed.
-        foreach ($files as $id => $name) {
-            if (!isset($allowed[$id]))
-                continue;
+        foreach ($submitted as $id => $name) {
+            // Session approval proves who uploaded the file, not that the
+            // destination field accepts its stored size and type.
+            if (!$thisstaff && !isset($existing[$id])) {
+                $stored = $storedFiles[$id] ?? null;
+                if (!$stored || $stored->getSize() > $config['size']
+                        || !$this->field->isValidFileType(
+                            $stored->getName(), $stored->getType())
+                        || ($config['strictmimecheck']
+                            && empty($_SESSION[':strictUploadedFiles'][$id])))
+                    Http::response(422, 'Attachment does not meet field restrictions');
+            }
 
             // Keep the values as the IDs
             $ids[$id] = $name ?: $allowed[$id];
@@ -5507,7 +5617,7 @@ class FreeTextWidget extends Widget {
                 $filename = Format::htmlchars($attach->getFilename());
                 ?>
                 <div class="file">
-                <a href="<?php echo $attach->file->getDownloadUrl(); ?>"
+                <a href="<?php echo $attach->file->getDownloadUrl(['id' => $attach->getId()]); ?>"
                     target="_blank" download="<?php echo $filename; ?>"
                     class="truncate no-pjax">
                     <i class="icon-file"></i>

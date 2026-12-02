@@ -55,7 +55,7 @@ if(!($maxfileuploads=ini_get('max_file_uploads')))
 <?php foreach (Sequence::objects() as $s) { ?>
                 <option value="<?php echo $s->id; ?>" <?php
                     if ($config['ticket_sequence_id'] == $s->id) echo $selected;
-                    ?>><?php echo $s->name; ?></option>
+                    ?>><?php echo Format::htmlchars($s->name); ?></option>
 <?php } ?>
                 </select>
                 <button class="action-button pull-right" onclick="javascript:

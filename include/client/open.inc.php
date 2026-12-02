@@ -10,12 +10,17 @@ if($thisclient && $thisclient->isValid()) {
 $info=($_POST && $errors)?Format::htmlchars($_POST):$info;
 
 $form = null;
+$public_topics = Topic::getPublicHelpTopics();
 if (!$info['topicId']) {
-    if (array_key_exists('topicId',$_GET) && preg_match('/^\d+$/',$_GET['topicId']) && Topic::lookup($_GET['topicId']))
+    if (array_key_exists('topicId', $_GET)
+            && preg_match('/^\d+$/', $_GET['topicId'])
+            && isset($public_topics[(int) $_GET['topicId']]))
         $info['topicId'] = intval($_GET['topicId']);
     else
         $info['topicId'] = $cfg->getDefaultTopicId();
 }
+if (!isset($public_topics[$info['topicId']]))
+    $info['topicId'] = 0;
 
 $forms = array();
 if ($info['topicId'] && ($topic=Topic::lookup($info['topicId']))) {
@@ -74,8 +79,8 @@ if ($info['topicId'] && ($topic=Topic::lookup($info['topicId']))) {
                       });">
                 <option value="" selected="selected">&mdash; <?php echo __('Select a Help Topic');?> &mdash;</option>
                 <?php
-                if($topics=Topic::getPublicHelpTopics()) {
-                    foreach($topics as $id =>$name) {
+                if($public_topics) {
+                    foreach($public_topics as $id =>$name) {
                         echo sprintf('<option value="%d" %s>%s</option>',
                                 $id, ($info['topicId']==$id)?'selected="selected"':'', $name);
                     }

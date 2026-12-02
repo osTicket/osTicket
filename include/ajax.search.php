@@ -239,6 +239,9 @@ class SearchAjaxAPI extends AjaxController {
         if (!$thisstaff) {
             Http::response(403, 'Agent login is required');
         }
+        elseif (!$thisstaff->isAdmin()) {
+            Http::response(403, 'Access Denied');
+        }
         elseif (!($column = QueueColumn::lookup($column_id))) {
             Http::response(404, 'No such queue');
         }
@@ -261,6 +264,9 @@ class SearchAjaxAPI extends AjaxController {
 
         if (!$thisstaff) {
             Http::response(403, 'Agent login is required');
+        }
+        elseif (!$thisstaff->isAdmin()) {
+            Http::response(403, 'Access Denied');
         }
         elseif (!($sort = QueueSort::lookup($sort_id))) {
             Http::response(404, 'No such queue sort');
@@ -302,7 +308,8 @@ class SearchAjaxAPI extends AjaxController {
         if ($id && (!($queue = CustomQueue::lookup($id)))) {
             Http::response(404, 'No such queue');
         }
-        if (!$queue || !$queue->checkAccess($thisstaff)) {
+        if (!$queue || (!$thisstaff->isAdmin()
+                && !$queue->checkOwnership($thisstaff))) {
             Http::response(404, 'No such queue');
         }
         if ($_POST) {
@@ -334,6 +341,12 @@ class SearchAjaxAPI extends AjaxController {
         if ($id && (!($queue = CustomQueue::lookup($id)))) {
             Http::response(404, 'No such queue');
         }
+        // Personal searches remain private even if a legacy row is marked public.
+        if ($queue && (($queue->isPrivate()
+                    && !$queue->checkOwnership($thisstaff))
+                || !$queue->checkAccess($thisstaff))) {
+            Http::response(404, 'No such queue');
+        }
 
         if (!$queue) {
             $queue = CustomQueue::create();
@@ -343,6 +356,14 @@ class SearchAjaxAPI extends AjaxController {
 
         $form = $queue->getForm($_POST);
         $tickets = $queue->getQuery($form);
+        if (!$queue->ignoreVisibilityConstraints($thisstaff)
+                || $queue->isAQueue() || $queue->isASubQueue())
+            $tickets->filter($thisstaff->getTicketsVisibility());
+        if ($queue->isAQueue() || $queue->isASubQueue())
+            $tickets->filter(Q::any(array(
+                'ticket_pid' => null,
+                'flags__hasbit' => Ticket::FLAG_LINKED,
+            )));
         $count = 10; // count($queue->getBasicQuery($form));
 
         include STAFFINC_DIR . 'templates/queue-preview.tmpl.php';

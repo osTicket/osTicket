@@ -51,6 +51,7 @@ class OrganizationManager extends Module {
 
                 break;
             case 'export':
+                require_once INCLUDE_DIR . 'class.export.php';
                 $stream = $options['file'] ?: 'php://stdout';
                 if (!($this->stream = fopen($stream, 'c')))
                     $this->fail("Unable to open output file [{$options['file']}]");
@@ -58,7 +59,8 @@ class OrganizationManager extends Module {
                 fputcsv($this->stream, array('Name'), ",", "\"", "");
                 foreach (Organization::objects() as $org)
                     fputcsv($this->stream,
-                            array((string) $org->getName()), ",", "\"", "");
+                            array(CsvExporter::escapeCell((string) $org->getName())),
+                            ",", "\"", "");
                 break;
             default:
                 $this->stderr->write('Unknown action!');

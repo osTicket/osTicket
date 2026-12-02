@@ -43,6 +43,10 @@ if ($_POST) {
             }
             break;
         case 'create':
+            if (!$thisstaff->hasPerm(User::PERM_CREATE)) {
+                $errors['err'] = __('Action denied. Contact admin for access');
+                break;
+            }
             $form = UserForm::getUserForm()->getForm($_POST);
             if (($user = User::fromForm($form))) {
                 $msg = Format::htmlchars(sprintf(__('Successfully added %s.'), $user->getName()));
@@ -60,7 +64,7 @@ if ($_POST) {
             elseif ($user->getAccount()->isConfirmed())
                 $errors['err'] = __('Account is already confirmed');
             elseif ($user->getAccount()->sendConfirmEmail())
-                $msg = sprintf(__('Account activation email sent to %s'),$user->getEmail());
+                $msg = sprintf(__('Account activation email sent to %s'),Format::htmlchars($user->getEmail()));
             else
                 $errors['err'] = sprintf('%s - %s', __('Unable to send account activation email'), __('Please try again!'));
             break;
@@ -68,11 +72,24 @@ if ($_POST) {
             if (!$user || !$user->getAccount())
                 $errors['err'] = sprintf(__('%s: Unknown or invalid'), __('end user account'));
             elseif ($user->getAccount()->sendResetEmail())
-                $msg = sprintf(__('Account password reset email sent to %s'),$user->getEmail());
+                $msg = sprintf(__('Account password reset email sent to %s'),Format::htmlchars($user->getEmail()));
             else
                 $errors['err'] = sprintf('%s - %s', __('Unable to send account password reset email'), __('Please try again!'));
             break;
         case 'mass_process':
+            $action = isset($_POST['a']) && is_string($_POST['a'])
+                ? strtolower($_POST['a']) : '';
+            $requiredPerm = array(
+                'lock' => User::PERM_MANAGE,
+                'unlock' => User::PERM_MANAGE,
+                'register' => User::PERM_MANAGE,
+                'setorg' => User::PERM_EDIT,
+            );
+            if (isset($requiredPerm[$action])
+                    && !$thisstaff->hasPerm($requiredPerm[$action])) {
+                $errors['err'] = __('Action denied. Contact admin for access');
+                break;
+            }
             if (!$_POST['ids'] || !is_array($_POST['ids']) || !count($_POST['ids'])) {
                 $errors['err'] = sprintf(__('You must select at least %s.'),
                     __('one end user'));
@@ -81,7 +98,7 @@ if ($_POST) {
                     array('id__in' => $_POST['ids'])
                 );
                 $count = 0;
-                switch (strtolower($_POST['a'])) {
+                switch ($action) {
                 case 'lock':
                     foreach ($users as $U)
                         if (($acct = $U->getAccount()) && $acct->lock()) {
@@ -102,6 +119,10 @@ if ($_POST) {
                     break;
 
                 case 'delete':
+                    if (!$thisstaff->hasPerm(User::PERM_DELETE)) {
+                        $errors['err'] = __('Action denied. Contact admin for access');
+                        break;
+                    }
                     foreach ($users as $U) {
                         if (@$_POST['deletetickets']) {
                             if (!$U->deleteAllTickets())
@@ -123,17 +144,22 @@ if ($_POST) {
                     break;
 
                 case 'register':
+                    $confirmationFailed = false;
                     foreach ($users as $U) {
+                        $acct = $U->getAccount();
+                        if (!$acct)
+                            $acct = UserAccount::register($U, array('sendemail' => false), $errors);
+
+                        if (!$acct || !$acct->getId() || !$acct->sendConfirmEmail()) {
+                            $confirmationFailed = true;
+                            continue;
+                        }
                         $type = array('type' => 'edited', 'key' => 'user-registered');
                         Signal::send('object.edited', $U, $type);
-                        if (($acct = $U->getAccount()) && $acct->sendConfirmEmail())
-                            $count++;
-                        elseif ($acct = UserAccount::register($U,
-                            array('sendemail' => true), $errors
-                        )) {
-                            $count++;
-                        }
+                        $count++;
                     }
+                    if ($confirmationFailed && empty($errors['err']))
+                        $errors['err'] = __('Unable to send one or more account activation emails. Please try again.');
                     break;
 
                 case 'setorg':
@@ -165,6 +191,10 @@ if ($_POST) {
             }
             break;
         case 'import-users':
+            if (!$thisstaff->hasPerm(User::PERM_CREATE)) {
+                $errors['err'] = __('Action denied. Contact admin for access');
+                break;
+            }
             $status = User::importFromPost($_FILES['import'] ?: $_POST['pasted']);
             if (is_numeric($status))
                 $msg = sprintf(__('Successfully imported %1$d %2$s'), $status,

@@ -202,14 +202,21 @@ echo $attrs; ?>><?php echo $draft ?: $info['message'];
 <?php
 // Hover support for all inline images
 $urls = array();
-foreach (AttachmentFile::objects()->filter(array(
-    'attachments__thread_entry__thread__id' => $ticket->getThreadId(),
-    'attachments__inline' => true,
-)) as $file) {
-    $urls[strtolower($file->getKey())] = array(
-        'download_url' => $file->getDownloadUrl(['type' => 'H']),
-        'filename' => $file->name,
-    );
+foreach ($ticket->getThread()->getEntries() as $entry) {
+    // Internal notes are not part of the client thread. Do not issue
+    // download URLs for their inline attachments in the page script.
+    if (!in_array($entry->getType(), array('M', 'R'))
+            && $entry->getUserId() != $clientId)
+        continue;
+    foreach ($entry->attachments as $attachment) {
+        if (!$attachment->inline)
+            continue;
+        $file = $attachment->getFile();
+        $urls[strtolower($file->getKey())] = array(
+            'download_url' => $file->getDownloadUrl(['id' => $attachment->getId()]),
+            'filename' => $attachment->getFilename(),
+        );
+    }
 } ?>
 showImagesInline(<?php echo JsonDataEncoder::encode($urls); ?>);
 </script>

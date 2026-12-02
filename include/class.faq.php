@@ -74,7 +74,7 @@ class FAQ extends VerySimpleModel {
     function getQuestion() { return $this->question; }
     function getAnswer() { return $this->answer; }
     function getAnswerWithImages() {
-        return Format::viewableImages($this->answer, ['type' => 'F']);
+        return Format::viewableImages($this->answer, ['type' => 'F', 'object_id' => $this->getId()]);
     }
     function getTeaser() {
         return Format::truncate(Format::striptags($this->answer), 150);
@@ -196,7 +196,7 @@ class FAQ extends VerySimpleModel {
     }
     function getLocalAnswerWithImages($lang=false) {
         return Format::viewableImages($this->getLocalAnswer($lang),
-                ['type' => 'F']);
+                ['type' => 'F', 'object_id' => $this->getId()]);
     }
     function _getLocal($what, $lang=false) {
         if (!$lang) {

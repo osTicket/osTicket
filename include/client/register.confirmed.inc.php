@@ -1,9 +1,10 @@
 <?php if ($content) {
+    $imageOptions = $content->getInlineImageOptions();
     list($title, $body) = $ost->replaceTemplateVariables(
         array($content->getName(), $content->getBody())); ?>
-<h1><?php echo Format::display($title); ?></h1>
+<h1><?php echo Format::display($title, true, true, $imageOptions); ?></h1>
 <p><?php
-echo Format::display($body); ?>
+echo Format::display($body, true, true, $imageOptions); ?>
 </p>
 <?php } else { ?>
 <h1><?php echo __('Account Registration'); ?></h1>

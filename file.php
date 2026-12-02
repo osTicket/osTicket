@@ -18,7 +18,7 @@ require('client.inc.php');
 require_once(INCLUDE_DIR.'class.file.php');
 
 //Basic checks
-if (!$_GET['key']
+if (isset($_GET['id']) || !$_GET['key']
     || !$_GET['signature']
     || !$_GET['expires']
     || !($file = AttachmentFile::lookupByHash($_GET['key']))
@@ -26,22 +26,27 @@ if (!$_GET['key']
     Http::response(404, __('Unknown or invalid file'));
 }
 
-// Get the object type the file is attached to
-$type = '';
+$attachmentId = $file->getVerifiedAttachmentId($_GET['signature'], $_GET['expires']);
+if ($attachmentId === false)
+    Http::response(404, __('Unknown or invalid file'));
+
 $attachment = null;
-if ($_GET['id']
-        && ($attachment=$file->attachments->findFirst(array(
-                    'id' => $_GET['id']))))
-    $type = $attachment->type;
+if ($attachmentId) {
+    $attachment = $file->getAttachmentReference(array('id' => $attachmentId));
+    if (!$attachment)
+        Http::response(404, __('Unknown or invalid file'));
+}
+
+$staff = StaffAuthenticationBackend::getUser();
+$access = $file->getDownloadAccess($staff, $thisclient, $attachment);
 
 // Enforce security settings if enabled.
 if ($cfg->isAuthRequiredForFiles()
-        // FAQ & Page files allowed without login.
-        && !in_array($type, ['P', 'F'])
         // Check user login
         && !$thisuser
         // Check staff login
-        && !StaffAuthenticationBackend::getUser()
+        && !$staff
+        && $access !== AttachmentFile::DOWNLOAD_PRIVATE
         ) {
 
     // Try and determine if an agent is viewing the page / file
@@ -53,23 +58,21 @@ if ($cfg->isAuthRequiredForFiles()
     }
 }
 
+if ($access === false)
+    Http::response(403, __('Access Denied'));
+$private = $access === AttachmentFile::DOWNLOAD_PRIVATE;
 
-// Validate session access hash - we want to make sure the link is FRESH!
-// and the user has access to the parent ticket!!
-if ($file->verifySignature($_GET['signature'], $_GET['expires'])) {
-    try {
-        if (($s = @$_GET['s']) && $file->isInlineSafeImage())
-            return $file->display($s);
+try {
+    if (($s = @$_GET['s']) && $file->isInlineSafeImage())
+        return $file->display($s, max(0, $_GET['expires'] - Misc::gmtime()), $private);
 
-        // Download the file..
-        $filename = $attachment ? $attachment->name : $file->getName();
-        $disposition = @$_GET['disposition'] ?: false;
-        $file->download($filename, $disposition, @$_GET['expires']);
-    }
-    catch (Exception $ex) {
-        $ost->logError(__('File download error'), $ex->getMessage());
-        Http::response(500, __('Unable to retrieve the requested file'));
-    }
+    // Download the file..
+    $filename = $attachment ? $attachment->name : $file->getName();
+    $disposition = @$_GET['disposition'] ?: false;
+    $file->download($filename, $disposition, @$_GET['expires'],
+        $private);
 }
-// else
-Http::response(404, __('Unknown or invalid file'));
+catch (Exception $ex) {
+    $ost->logError(__('File download error'), $ex->getMessage());
+    Http::response(500, __('Unable to retrieve the requested file'));
+}

@@ -235,7 +235,7 @@ if($ticket->isOverdue())
                 <?php
                 }
 
-                if ($role->hasPerm(Ticket::PERM_REPLY) && $thread && $ticket->getId() == $thread->getObjectId()) {
+                if ($role->hasPerm(Ticket::PERM_EDIT) && $thread && $ticket->getId() == $thread->getObjectId()) {
                     ?>
                 <li>
 
@@ -257,13 +257,13 @@ if($ticket->isOverdue())
                         <li><a class="confirm-action" id="ticket-banemail"
                             href="#banemail"><i class="icon-ban-circle"></i> <?php echo sprintf(
                                 Format::htmlchars(__('Ban Email <%s>')),
-                                $ticket->getEmail()); ?></a></li>
+                                Format::htmlchars($ticket->getEmail())); ?></a></li>
                 <?php
                      } elseif($unbannable) { ?>
                         <li><a  class="confirm-action" id="ticket-banemail"
                             href="#unbanemail"><i class="icon-undo"></i> <?php echo sprintf(
                                 Format::htmlchars(__('Unban Email <%s>')),
-                                $ticket->getEmail()); ?></a></li>
+                                Format::htmlchars($ticket->getEmail())); ?></a></li>
                     <?php
                      }
                   }
@@ -442,7 +442,7 @@ if($ticket->isOverdue())
                 <tr>
                     <th><?php echo __('Email'); ?>:</th>
                     <td>
-                        <span id="user-<?php echo $ticket->getOwnerId(); ?>-email"><?php echo $ticket->getEmail(); ?></span>
+                        <span id="user-<?php echo $ticket->getOwnerId(); ?>-email"><?php echo Format::htmlchars($ticket->getEmail()); ?></span>
                     </td>
                 </tr>
 <?php   if ($user->getOrganization()) { ?>
@@ -908,7 +908,7 @@ if ($errors['err'] && isset($_POST['a'])) {
                      <div>
                         <span style="margin: 10px 5px 1px 0;" class="faded pull-left"><?php echo __('Select or Add New Collaborators'); ?>&nbsp;</span>
                         <?php
-                        if ($role->hasPerm(Ticket::PERM_REPLY) && $thread && $ticket->getId() == $thread->getObjectId()) { ?>
+                        if ($role->hasPerm(Ticket::PERM_EDIT) && $thread && $ticket->getId() == $thread->getObjectId()) { ?>
                         <span class="action-button pull-left" style="margin: 2px  0 5px 20px;"
                             data-dropdown="#action-dropdown-collaborators"
                             data-placement="bottom"
@@ -928,7 +928,7 @@ if ($errors['err'] && isset($_POST['a'])) {
                          <span class="error">&nbsp;&nbsp;<?php echo $errors['ccs']; ?></span>
                         </div>
                         <?php
-                        if ($role->hasPerm(Ticket::PERM_REPLY) && $thread && $ticket->getId() == $thread->getObjectId()) { ?>
+                        if ($role->hasPerm(Ticket::PERM_EDIT) && $thread && $ticket->getId() == $thread->getObjectId()) { ?>
                         <div id="action-dropdown-collaborators" class="action-dropdown anchor-right">
                           <ul>
                              <li><a class="manage-collaborators"
@@ -956,7 +956,7 @@ if ($errors['err'] && isset($_POST['a'])) {
                                           'selected="selected"' : '',
                                           $c->isActive() ?
                                           'active' : 'disabled',
-                                          $c->getName());
+                                          Format::htmlchars($c->getName()));
                               }
                           }
                           ?>
@@ -1287,11 +1287,11 @@ if ($errors['err'] && isset($_POST['a'])) {
         <?php echo __('Are you sure you want to flag the ticket as <font color="red"><b>overdue</b></font>?');?>
     </p>
     <p class="confirm-action" style="display:none;" id="banemail-confirm">
-        <?php echo sprintf(__('Are you sure you want to <b>ban</b> %s?'), $ticket->getEmail());?> <br><br>
+        <?php echo sprintf(__('Are you sure you want to <b>ban</b> %s?'), Format::htmlchars($ticket->getEmail()));?> <br><br>
         <?php echo __('New tickets from the email address will be automatically rejected.');?>
     </p>
     <p class="confirm-action" style="display:none;" id="unbanemail-confirm">
-        <?php echo sprintf(__('Are you sure you want to <b>remove</b> %s from ban list?'), $ticket->getEmail()); ?>
+        <?php echo sprintf(__('Are you sure you want to <b>remove</b> %s from ban list?'), Format::htmlchars($ticket->getEmail())); ?>
     </p>
     <p class="confirm-action" style="display:none;" id="release-confirm">
         <?php echo sprintf(__('Are you sure you want to <b>unassign</b> ticket from <b>%s</b>?'), $ticket->getAssigned()); ?>

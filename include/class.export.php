@@ -75,7 +75,7 @@ class Export {
                     ->aggregate(array('count' => SqlAggregate::COUNT('entries__attachments__id'))),
                 'reopen_count' => TicketThread::objects()
                     ->filter(array('ticket__ticket_id' => new SqlField('ticket_id', 1)))
-                    ->filter(array('events__annulled' => 0, 'events__event_id' => Event::getIdByName('reopened')))
+                    ->filter(array('events__annulled' => 0, 'events__event_id' => ThreadEventType::getIdByName('reopened')))
                     ->aggregate(array('count' => SqlAggregate::COUNT('events__id'))),
                 'thread_count' => TicketThread::objects()
                     ->filter(array('ticket__ticket_id' => new SqlField('ticket_id', 1)))
@@ -166,6 +166,13 @@ class Export {
 
 
     static function saveTasks($sql, $filename, $how='csv') {
+        global $thisstaff;
+
+        if (!$thisstaff)
+            return null;
+
+        // A saved queue can outlive a change in task visibility.
+        $sql->filter(TaskModel::getStaffVisibility($thisstaff));
 
         ob_start();
         self::dumpTasks($sql, $how);
@@ -273,7 +280,7 @@ class Export {
                 array('modify' => function(&$record, $keys, $obj) use ($depts) {
 
                    if (($i = array_search('permissions', $keys)))
-                       $record[$i] = implode(",", array_keys($obj->getPermission()->getInfo()));
+                       $record[$i] = implode(",", array_keys($obj->getPermission()->getInfo() ?? []));
 
                     $roles = $obj->getRoles();
                     foreach ($depts as $k => $v) {
@@ -328,12 +335,12 @@ static function departmentMembers($dept, $agents, $filename='', $how='csv') {
           case 'audit':
               $sql = AuditEntry::objects()->filter(array('object_type'=>$data['type']));
               if ($data['state'] && $data['state'] != 'All') {
-                  $eventId = Event::getIdByName(strtolower($data['state']));
+                  $eventId = ThreadEventType::getIdByName(strtolower($data['state']));
                   $sql = $sql->filter(array('event_id'=>$eventId));
               }
               if ($data['startDate'] && $data['endDate'])
                   $sql = $sql->filter(array('timestamp__range' =>
-                                      array('"'.$data['startDate'].'"', '"'.$data['endDate'].'"', true)));
+                                      array($data['startDate'], $data['endDate'])));
 
               $sql = $sql->order_by('-timestamp');
               $tableInfo = $sql;
@@ -349,7 +356,7 @@ static function departmentMembers($dept, $agents, $filename='', $how='csv') {
               break;
       }
       if (!$show_viewed)
-          $sql = $sql->filter(Q::not(array('event_id'=>Event::getIdByName('viewed'))))->order_by('-timestamp');
+          $sql = $sql->filter(Q::not(array('event_id'=>ThreadEventType::getIdByName('viewed'))))->order_by('-timestamp');
 
       $exporter->write($headings);
       $row = array();
@@ -610,13 +617,22 @@ class CsvExporter extends Exporter {
     }
 
     function escape($data) {
-        return $data;
-        // Escape formula, commands etc.
-        return array_map(function($v) {
-                if (preg_match('/^[=\-+@].*/', $v))
-                    return "'".$v;
-                return $v;
-                }, $data);
+        return array_map(array('CsvExporter', 'escapeCell'), $data);
+    }
+
+    static function escapeCell($value) {
+        if (is_object($value) && method_exists($value, '__toString'))
+            $text = (string) $value;
+        elseif (is_scalar($value))
+            $text = (string) $value;
+        else
+            return $value;
+        // A spreadsheet may ignore leading control or whitespace characters
+        // before interpreting a formula. Keep the original value after a
+        // leading apostrophe so the exported cell is treated as text.
+        if (preg_match('/\A(?:[\x00-\x20]*[=+\-@]|[\t\r\n])/', $text))
+            return "'".$text;
+        return $value;
     }
 
     function write($data) {
@@ -725,15 +741,13 @@ class CsvResultsExporter extends ResultSetExporter {
         $delimiter = $this->getDelimiter();
         // Output a UTF-8 BOM (byte order mark)
         fputs($this->output, chr(0xEF) . chr(0xBB) . chr(0xBF));
-        fputcsv($this->output, $this->getHeaders(), $delimiter, "\"", "");
-        while ($row=$this->next())
-            fputcsv($this->output, array_map(
-                function($v){
-                    if (preg_match('/^[=\-+@].*/', $v))
-                        return "'".$v;
-                    return $v;
-                }, $row),
+        fputcsv($this->output,
+            array_map(array('CsvExporter', 'escapeCell'), $this->getHeaders()),
             $delimiter, "\"", "");
+        while ($row=$this->next())
+            fputcsv($this->output,
+                array_map(array('CsvExporter', 'escapeCell'), $row),
+                $delimiter, "\"", "");
 
         if (!$tmp)
             fclose($this->output);
@@ -875,6 +889,13 @@ class TicketZipExporter {
         $this->tmpfiles = array();
     }
 
+    private function archiveFilename($filename) {
+        $filename = preg_replace('/[\x00-\x1f\x7f]/', '_', (string) $filename);
+        $filename = basename(str_replace('\\', '/', $filename));
+        return ($filename === '' || $filename === '.' || $filename === '..')
+            ? 'attachment' : $filename;
+    }
+
     function addTicket($ticket, $zip, $prefix, $notes=true, $psize=null) {
         require_once(INCLUDE_DIR.'class.pdf.php');
 
@@ -895,7 +916,7 @@ class TicketZipExporter {
             ->select_related('file');
 
         foreach ($attachments as $att) {
-            $zip->addFromString("{$prefix}/{$att->getFilename()}",
+            $zip->addFromString("{$prefix}/{$this->archiveFilename($att->getFilename())}",
                 $att->getFile()->getData());
         }
 
@@ -906,7 +927,7 @@ class TicketZipExporter {
             foreach ($answers as $answer) {
                 $field = $answer->getField();
                 foreach ($field->getAttachments() as $a)
-                    $zip->addFromString("{$prefix}/{$a->getFilename()}",
+                    $zip->addFromString("{$prefix}/{$this->archiveFilename($a->getFilename())}",
                             $a->getFile()->getData());
             }
         }
@@ -932,7 +953,7 @@ class TicketZipExporter {
             ->select_related('file');
 
         foreach ($attachments as $att) {
-            $zip->addFromString("{$prefix}/{$task->getNumber()}/{$att->getFilename()}",
+            $zip->addFromString("{$prefix}/{$task->getNumber()}/{$this->archiveFilename($att->getFilename())}",
                 $att->getFile()->getData());
         }
         // Include custom fields attachments
@@ -942,7 +963,7 @@ class TicketZipExporter {
             foreach ($answers as $answer) {
                 $field = $answer->getField();
                 foreach ($field->getAttachments() as $a)
-                    $zip->addFromString("{$prefix}/{$task->getNumber()}/{$a->getFilename()}",
+                    $zip->addFromString("{$prefix}/{$task->getNumber()}/{$this->archiveFilename($a->getFilename())}",
                             $a->getFile()->getData());
             }
         }
@@ -971,7 +992,8 @@ class TicketZipExporter {
 
             if ($tasks) {
                 foreach ($this->ticket->tasks as $task)
-                    $this->addTask($task, $zip, "{$prefix}/tasks", $notes, $psize);
+                    if ($task->checkStaffPerm($thisstaff))
+                        $this->addTask($task, $zip, "{$prefix}/tasks", $notes, $psize);
             }
 
             $zip->close();

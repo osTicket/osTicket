@@ -106,15 +106,21 @@ if ($count) { ?>
         ?>
         <tr id="<?php echo $id; ?>">
             <td align="center" class="nohover">
+                <?php if ($access) { ?>
                 <input class="ckb" type="checkbox" name="tids[]"
                 value="<?php echo $id; ?>" <?php echo $sel?'checked="checked"':''; ?>>
+                <?php } ?>
             </td>
             <td align="center" nowrap>
+              <?php if ($access) { ?>
               <a class="Icon no-pjax preview"
                 title="<?php echo __('Preview Task'); ?>"
                 href="<?php echo $viewhref; ?>"
                 data-preview="#tasks/<?php echo $id; ?>/preview"
-                ><?php echo $task->getNumber(); ?></a></td>
+                ><?php echo $task->getNumber(); ?></a>
+              <?php } else {
+                  echo Format::htmlchars($task->getNumber());
+              } ?></td>
             <td align="center" nowrap><?php echo
             Format::datetime($task->created); ?></td>
             <td><?php echo $status; ?></td>

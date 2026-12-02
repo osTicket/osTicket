@@ -174,23 +174,46 @@ class AttachmentFile extends VerySimpleModel
         Http::cacheable($this->getSignature(true), $this->lastModified(), $ttl);
     }
 
-    function display($scale=false, $ttl=86400) {
+    function display($scale=false, $ttl=86400, $private=false) {
         // Force download if not safe viewable image
         if (!$this->isInlineSafeImage())
-            return $this->download(false, 'attachment');
+            return $this->download(false, 'attachment', false, $private);
 
-        $this->makeCacheable($ttl);
+        if ($private)
+            header('Cache-Control: private, no-store');
+        else
+            $this->makeCacheable($ttl);
 
+        $scale = filter_var($scale, FILTER_VALIDATE_INT, array(
+            'options' => array('min_range' => 1, 'max_range' => 1024),
+        ));
+        $maxSourceBytes = 8 * 1024 * 1024;
         if ($scale && extension_loaded('gd')
-                && ($image = imagecreatefromstring($this->getData()))) {
-            $width = imagesx($image);
-            if ($scale <= $width) {
+                && $this->getSize() <= $maxSourceBytes) {
+            $data = '';
+            $backend = $this->open();
+            while (($chunk = $backend->read(131072)) !== false && $chunk !== '') {
+                if (strlen($data) + strlen($chunk) > $maxSourceBytes) {
+                    $data = null;
+                    break;
+                }
+                $data .= $chunk;
+            }
+            $size = $data !== null ? @getimagesizefromstring($data) : false;
+            // GD expands compressed images into full bitmaps. Bound both the
+            // source and output before allocating either bitmap.
+            if ($size && $size[0] > 0 && $size[1] > 0
+                    && $size[0] <= 8192 && $size[1] <= 8192
+                    && $size[0] * $size[1] <= 4000000
+                    && $scale <= $size[0]
+                    && ($image = @imagecreatefromstring($data))) {
+                $width = imagesx($image);
                 $height = imagesy($image);
                 if ($width > $height) {
-                    $heightp = $height * (int)$scale / $width;
+                    $heightp = max(1, (int) round($height * $scale / $width));
                     $widthp = $scale;
                 } else {
-                    $widthp = $width * (int)$scale / $height;
+                    $widthp = max(1, (int) round($width * $scale / $height));
                     $heightp = $scale;
                 }
                 $thumb = imagecreatetruecolor($widthp, $heightp);
@@ -200,23 +223,41 @@ class AttachmentFile extends VerySimpleModel
                     $heightp, $width, $height);
                 header('Content-Type: image/png');
                 imagepng($thumb);
+                imagedestroy($thumb);
+                imagedestroy($image);
                 return;
             }
         }
         header('Content-Type: '.($this->getType()?$this->getType():'application/octet-stream'));
         header('Content-Length: '.$this->getSize());
         header("Content-Security-Policy: default-src 'self'");
-        $this->sendData();
+        $this->sendData(!$private && $ttl !== 0, $ttl);
         exit();
     }
 
+    function getAttachmentReference($criteria=array()) {
+        $refs = Attachment::objects()->filter(array('file_id' => $this->getId()) + $criteria)
+            ->order_by(false)->limit(1);
+        return $refs[0] ?? null;
+    }
+
     function getDownloadUrl($options=array()) {
-        // Add attachment ref id if object type is set
-        if (isset($options['type'])
-                && !isset($options['id'])
-                && ($a=$this->attachments->findFirst(array(
-                            'type' => $options['type']))))
-            $options['id'] = $a->getId();
+        global $thisstaff;
+
+        if (isset($options['type']) && !isset($options['id'])) {
+            if (!isset($options['object_id']))
+                return null;
+            $criteria = ['type' => $options['type'], 'object_id' => $options['object_id']];
+            $attachment = $this->getAttachmentReference($criteria);
+            if ($attachment)
+                $options['id'] = $attachment->getId();
+            elseif (!$thisstaff || empty($options['allow_file_only']))
+                return null;
+        }
+
+        if (empty($options['id']) && !$thisstaff
+                && $this->classifyDownload() === self::DOWNLOAD_PRIVATE)
+            return null;
 
         // Force attachment disposition if not inline-safe image
         if (isset($options['disposition'])
@@ -227,6 +268,74 @@ class AttachmentFile extends VerySimpleModel
         return static::generateDownloadUrl($this->getId(),
                 strtolower($this->getKey()), $this->getSignature(),
                 $options);
+    }
+
+    const DOWNLOAD_PUBLIC = 'public';
+    const DOWNLOAD_PRIVATE = 'private';
+    private const DETACHED_UPLOAD = 'detached';
+
+    private function classifyDownload($fileOnly=true) {
+        // Both probes must see the same set of references. Each can stop at one row.
+        $refs = Attachment::objects()->filter(array('file_id' => $this->getId()))
+            ->order_by(false)->values_flat('id')->limit(1);
+        // Page and FAQ links need the owning row to check current publication.
+        $types = $fileOnly ? ['H', 'E', 'D', 'P', 'F'] : ['H', 'E', 'D'];
+        $privateRefs = $refs->copy()->filter(array('type__in' => $types));
+        $files = static::objects()->filter(array('id' => $this->getId()))
+            ->values('ft')->annotate(array('private_ref' => $privateRefs, 'any_ref' => $refs));
+        $file = $files[0] ?? null;
+        if (!$file)
+            return false;
+        if ($file['private_ref'])
+            return self::DOWNLOAD_PRIVATE;
+        if ($file['ft'] == 'T' && !$file['any_ref'])
+            return self::DETACHED_UPLOAD;
+        return self::DOWNLOAD_PUBLIC;
+    }
+
+    /** Return the authorized download policy, or false if access is denied. */
+    function getDownloadAccess($staff, $client, $attachment=null) {
+        // Publication can change while a link is valid. Stream authorized
+        // page and FAQ files with no-store so the next download checks again.
+        if ($attachment && $attachment->type == 'P') {
+            if (!($page = Page::lookup($attachment->object_id)))
+                return false;
+            $published = $page->isActive() && in_array($page->getType(), [
+                'landing', 'offline', 'thank-you', 'other',
+                'banner-staff', 'banner-client',
+                'registration-confirm', 'registration-thanks',
+            ], true);
+            return ($published || ($staff && $staff->isAdmin())) ? self::DOWNLOAD_PRIVATE : false;
+        }
+        if ($attachment && $attachment->type == 'F') {
+            if (!($faq = FAQ::lookup($attachment->object_id)) || !$faq->getCategory())
+                return false;
+            return ($staff || $faq->isPublished()) ? self::DOWNLOAD_PRIVATE : false;
+        }
+
+        if ($attachment && $attachment->type == 'D')
+            return isset($_SESSION[':draftUploads'][$attachment->getId()]) ? self::DOWNLOAD_PRIVATE : false;
+
+        // A selected private reference may carry its own filename.
+        if ($attachment && ($attachment->type == 'H' || $attachment->type == 'E'))
+            return $attachment->canDownload($staff, $client) ? self::DOWNLOAD_PRIVATE : false;
+
+        $access = $this->classifyDownload($attachment === null);
+        if ($access === self::DETACHED_UPLOAD)
+            return isset($_SESSION[':uploadedFiles'][$this->getId()]) ? self::DOWNLOAD_PRIVATE : false;
+        if ($access === self::DOWNLOAD_PRIVATE
+                && (!$staff || !Attachment::staffCanDownloadFromParents($this->getId(), $staff)))
+            return false;
+
+        return $access;
+    }
+
+    function canDownload($staff, $client, $attachment=null) {
+        return $this->getDownloadAccess($staff, $client, $attachment) !== false;
+    }
+
+    function requiresCurrentAccess() {
+        return $this->classifyDownload() !== self::DOWNLOAD_PUBLIC;
     }
 
     // Generates full download URL for external sources.
@@ -243,13 +352,10 @@ class AttachmentFile extends VerySimpleModel
 
     static function generateDownloadUrl($id, $key, $hash, $options = array()) {
 
-        // Expire at the nearest midnight, allow at least12 hrs access
-        $minage = @$options['minage'] ?: 43200;
-        $gmnow = Misc::gmtime() +  $options['minage'];
-        $expires = $gmnow + 86400 - ($gmnow % 86400);
+        $expires = Misc::gmtime() + 86400;
 
         // Generate a signature based on secret content
-        $signature = static::_genUrlSignature($id, $key, $hash, $expires);
+        $signature = static::signAttachmentUrl($id, $key, $hash, $expires, $options['id'] ?? 0);
 
         // Handler / base url
         $handler = @$options['handler'] ?: ROOT_PATH . 'file.php';
@@ -264,49 +370,69 @@ class AttachmentFile extends VerySimpleModel
         if (isset($options['disposition']))
             $args['disposition'] =  $options['disposition'];
 
-        if (isset($options['id']))
-            $args['id'] =  $options['id'];
-
         return sprintf('%s?%s', $handler, http_build_query($args));
     }
 
+    private const DOWNLOAD_SIGNATURE_V2 = "\x02";
+
     function verifySignature($signature, $expires) {
-        $gmnow = Misc::gmtime();
-        if ($expires < $gmnow)
-            return false;
-
-        $check = static::_genUrlSignature($this->getId(), $this->getKey(),
-            $this->getSignature(), $expires);
-
-        return hash_equals($check, $signature);
+        return $this->getVerifiedAttachmentId($signature, $expires) !== false;
     }
 
-    static function _genUrlSignature($id, $key, $signature, $expires) {
-        $pieces = array(
+    // Return the reference, zero for file-only access, or false for an invalid link.
+    function getVerifiedAttachmentId($signature, $expires) {
+        if (!is_string($signature) || !is_scalar($expires)
+                || !ctype_digit((string) $expires) || $expires <= Misc::gmtime())
+            return false;
+
+        // One version byte, four reference bytes (network order), and a 32-byte MAC.
+        if (strlen($signature) != 50)
+            return false;
+        $token = base64_decode(strtr($signature, '-_', '+/'), true);
+        if ($token === false || strlen($token) != 37 || $token[0] !== self::DOWNLOAD_SIGNATURE_V2)
+            return false;
+        $attachmentId = unpack('Nid', substr($token, 1, 4))['id'];
+        $check = static::signAttachmentUrl($this->getId(), $this->getKey(),
+            $this->getSignature(), $expires, $attachmentId);
+        return hash_equals($check, $signature) ? $attachmentId : false;
+    }
+
+    private static function signAttachmentUrl($id, $key, $signature, $expires, $attachmentId) {
+        $header = self::DOWNLOAD_SIGNATURE_V2.pack('N', $attachmentId);
+        $data = static::downloadSignatureData($id, $key, $signature, $expires);
+        $mac = hash_hmac('sha256', $header.$data, SECRET_SALT, true);
+        return rtrim(strtr(base64_encode($header.$mac), '+/', '-_'), '=');
+    }
+
+    private static function downloadSignatureData($id, $key, $signature, $expires) {
+        return implode("\n", array(
             'Host='.$_SERVER['HTTP_HOST'],
             'Path='.ROOT_PATH,
             'Id='.$id,
             'Key='.strtolower($key),
             'Hash='.$signature,
             'Expires='.$expires,
-        );
-        return hash_hmac('sha1', implode("\n", $pieces), SECRET_SALT);
+        ));
     }
 
-    function download($name=false, $disposition=false, $expires=false) {
+    function download($name=false, $disposition=false, $expires=false,
+            $private=false) {
         $thisstaff = StaffAuthenticationBackend::getUser();
         $inline = ($thisstaff ? ($thisstaff->getImageAttachmentView() === 'inline') : false);
         $disposition = ((($disposition && strcasecmp($disposition, 'inline') == 0)
               || $inline)
               && $this->isInlineSafeImage())
             ? 'inline' : 'attachment';
-        $ttl = ($expires) ? $expires - Misc::gmtime() : false;
+        $ttl = ($expires) ? max(0, $expires - Misc::gmtime()) : false;
         $bk = $this->open();
-        if ($bk->sendRedirectUrl($disposition, $ttl))
+        if (!$private && $ttl !== 0 && $bk->sendRedirectUrl($disposition, $ttl))
             return;
-        $this->makeCacheable($ttl);
+        if (!$private)
+            $this->makeCacheable($ttl);
         $type = $this->getType() ?: 'application/octet-stream';
         Http::download($name ?: $this->getName(), $type, null, $disposition);
+        if ($private)
+            header('Cache-Control: private, no-store');
         header('Content-Length: '.$this->getSize());
         $this->sendData(false);
         exit();
@@ -741,6 +867,8 @@ class AttachmentFile extends VerySimpleModel
      */
     static function isInlineSafeImageType($type) {
         $type = strtolower(trim((string) $type));
+        // MIME parameters do not make an active SVG a passive image.
+        $type = trim(explode(';', $type, 2)[0]);
 
         return strpos($type, 'image/') === 0
             && $type !== 'image/svg+xml'
@@ -1034,15 +1162,30 @@ FileStorageBackend::register('D', 'AttachmentChunkedData');
  * This class provides an interface for files attached on the filesystem in
  * versions previous to v1.7. The upgrader will keep the attachments on the
  * disk where they were and write the path into the `attrs` field of the
- * %file table. This module will continue to serve those files until they
- * are migrated with the `file` cli app
+ * %file table. This module retains CLI access to those files for migration
+ * with the `file` app.
  */
 class OneSixAttachments extends FileStorageBackend {
     static $desc = "upload_dir folder (from osTicket v1.6)";
     static $private = true;
+    var $filename;
+
+    function getFilename() {
+        // Legacy files are available only to CLI file operations.
+        if (PHP_SAPI !== 'cli' || isset($_SERVER['REQUEST_METHOD']))
+            throw new IOException('Legacy attachments require CLI migration');
+        if ($this->filename)
+            return $this->filename;
+
+        $filename = $this->meta->attrs;
+        if (!is_string($filename) || !$filename
+                || strpos($filename, "\0") !== false)
+            throw new IOException('Legacy attachment path is not allowed');
+        return $this->filename = $filename;
+    }
 
     function read($bytes=32768, $offset=false) {
-        $filename = $this->meta->attrs;
+        $filename = $this->getFilename();
         if (!$this->fp)
             $this->fp = @fopen($filename, 'rb');
         if (!$this->fp)
@@ -1055,7 +1198,7 @@ class OneSixAttachments extends FileStorageBackend {
     }
 
     function passthru() {
-        $filename = $this->meta->attrs;
+        $filename = $this->getFilename();
         if (($status = @readfile($filename)) === false)
             throw new IOException($filename.': Unable to read from file');
         return $status;
@@ -1070,12 +1213,14 @@ class OneSixAttachments extends FileStorageBackend {
     }
 
     function unlink() {
-        $filename = $this->meta->attrs;
+        try {
+            $filename = $this->getFilename();
+        }
+        catch (IOException $e) {
+            return false;
+        }
         if (!@unlink($filename))
-            throw new IOException($filename.': Unable to delete file');
-        // Drop usage of the `attrs` field
-        $this->meta->attrs = null;
-        $this->meta->save();
+            throw new IOException('Unable to delete legacy attachment');
         return true;
     }
 }

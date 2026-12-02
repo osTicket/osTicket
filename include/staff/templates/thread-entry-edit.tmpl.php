@@ -35,7 +35,7 @@
         if ($cfg->isRichTextEnabled() && $this->entry->format == 'html')
             echo 'richtext';
     ?>"><?php echo htmlspecialchars(Format::viewableImages(
-        (string) $this->entry->getBody()));
+        (string) $this->entry->getBody(), ['type' => 'H', 'object_id' => $this->entry->getId()]));
 ?></textarea>
 
 <?php if ($this->entry->type == 'R') { ?>

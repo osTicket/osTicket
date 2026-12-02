@@ -23,7 +23,8 @@ class KbaseAjaxAPI extends AjaxController {
 
         include_once(INCLUDE_DIR.'class.canned.php');
 
-        if(!$id || !($canned=Canned::lookup($id)) || !$canned->isEnabled())
+        if(!$id || !($canned=Canned::lookup($id)) || !$canned->isEnabled()
+                || !array_key_exists($canned->getId(), Canned::getCannedResponses()))
             Http::response(404, 'No such premade reply');
 
         if (!$cfg->isRichTextEnabled())

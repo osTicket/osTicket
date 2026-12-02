@@ -77,7 +77,7 @@ $agentmasking = $cfg->hideStaffName();
                                     echo sprintf('<a href="%s" download="%s"
                                             style="font-size:11px; color:#0088cc;"
                                             target="_blank">%s</a>&nbsp;&nbsp;&nbsp;%s<br/>',
-                                            $a->file->getExternalDownloadUrl(),
+                                            $a->file->getExternalDownloadUrl(['id' => $a->getId()]),
                                             $filename,
                                             $filename,
                                             $size);

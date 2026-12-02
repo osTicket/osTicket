@@ -104,7 +104,7 @@ extends VerySimpleModel {
         return $this->response;
     }
     function getResponseWithImages() {
-        return Format::viewableImages($this->getResponse());
+        return Format::viewableImages($this->getResponse(), ['type' => 'C', 'object_id' => $this->getId()]);
     }
 
     function getReply() {
@@ -143,7 +143,7 @@ extends VerySimpleModel {
                         'id' => $file->id,
                         'name' => $file->name,
                         'size' => $file->size,
-                        'download_url' => $file->getDownloadUrl(),
+                        'download_url' => $file->getDownloadUrl(['type' => 'C', 'object_id' => $this->getId()]),
                     );
                 }
                 // strip html
@@ -236,7 +236,7 @@ extends VerySimpleModel {
             ->order_by('title')
             ->values_flat('canned_id', 'title');
 
-        if ($thisstaff) {
+        if ($thisstaff && !$thisstaff->hasPerm(Dept::PERM_DEPT)) {
             $staffDepts = array();
 
             $staffDepts = $thisstaff->getDepts();
@@ -312,10 +312,26 @@ extends VerySimpleModel {
         return true;
     }
 
-    function staffCanAccess($staff) {
-        if (!$staff instanceof Staff)
+    static function staffCanManageDept($staff, $deptId) {
+        if (!$staff instanceof Staff
+                || !(is_int($deptId) || is_string($deptId))
+                || !ctype_digit((string) $deptId)
+                || !$staff->hasPerm(self::PERM_MANAGE, false))
             return false;
-        return (!$this->dept || (($role = $staff->getRole($this->dept)) && $role->hasPerm(Canned::PERM_MANAGE)));
+
+        // A global response is manageable by any agent with canned-response
+        // management permission. Department responses require that permission
+        // in the destination department itself.
+        if (!$deptId)
+            return true;
+
+        $dept = Dept::lookup($deptId);
+        return $dept && ($role = $staff->getRole($dept))
+            && $role->hasPerm(self::PERM_MANAGE);
+    }
+
+    function staffCanAccess($staff) {
+        return self::staffCanManageDept($staff, $this->getDeptId());
     }
 }
 RolePermission::register( /* @trans */ 'Knowledgebase', Canned::getPermissions());

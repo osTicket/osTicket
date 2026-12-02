@@ -68,7 +68,7 @@ echo sprintf(__(
                     <?php echo __('Username'); ?>:
                 </td>
                 <td>
-                    <input type="text" size="35" name="username" value="<?php echo $info['username'] ? Format::htmlchars($info['username']) : $user->getEmail(); ?>">
+                    <input type="text" size="35" name="username" value="<?php echo $info['username'] ? Format::htmlchars($info['username']) : Format::htmlchars($user->getEmail()); ?>">
                     &nbsp;<span class="error">&nbsp;<?php echo Format::htmlchars($errors['username']); ?></span>
                 </td>
             </tr>
@@ -82,7 +82,7 @@ echo sprintf(__(
                   <input type="checkbox" id="sendemail" name="sendemail" value="1"
                     <?php echo $info['sendemail'] ? 'checked="checked"' :
                     ''; ?> ><?php echo sprintf(__(
-                    'Send account activation email to %s.'), $user->getEmail()); ?>
+                    'Send account activation email to %s.'), Format::htmlchars($user->getEmail())); ?>
                 </td>
             </tr>
         </tbody>
