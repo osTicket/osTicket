@@ -1274,10 +1274,11 @@ class UserAccount extends VerySimpleModel {
         $_config = new Config('pwreset');
         $_config->set($vars['token'], 'c'.$this->getUser()->getId());
 
-        $email->send($this->getUser()->getEmail(),
+        $sent = $email->send($this->getUser()->getEmail(),
             Format::striptags($msg['subj']), $msg['body']);
 
-        return true;
+        // A transport rejection should not change the public password reset response.
+        return $template == 'pwreset-client' || (bool) $sent;
     }
 
     function __toString() {

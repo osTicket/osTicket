@@ -123,17 +123,22 @@ if ($_POST) {
                     break;
 
                 case 'register':
+                    $confirmationFailed = false;
                     foreach ($users as $U) {
+                        $acct = $U->getAccount();
+                        if (!$acct)
+                            $acct = UserAccount::register($U, array('sendemail' => false), $errors);
+
+                        if (!$acct || !$acct->getId() || !$acct->sendConfirmEmail()) {
+                            $confirmationFailed = true;
+                            continue;
+                        }
                         $type = array('type' => 'edited', 'key' => 'user-registered');
                         Signal::send('object.edited', $U, $type);
-                        if (($acct = $U->getAccount()) && $acct->sendConfirmEmail())
-                            $count++;
-                        elseif ($acct = UserAccount::register($U,
-                            array('sendemail' => true), $errors
-                        )) {
-                            $count++;
-                        }
+                        $count++;
                     }
+                    if ($confirmationFailed && empty($errors['err']))
+                        $errors['err'] = __('Unable to send one or more account activation emails. Please try again.');
                     break;
 
                 case 'setorg':
