@@ -161,6 +161,7 @@ class SqlInterval {
 }
 
 class SqlAggregate {
+    static function MIN() {}
     static function COUNT() {}
     static function SUM() {}
     static function MAX() {}
