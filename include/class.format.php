@@ -659,34 +659,64 @@ class Format {
     }
 
 
+    // Visit only an image's actual src attribute. Leave the rest of the
+    // fragment byte-for-byte intact, including text and other attributes.
+    // The callback returns a replacement attribute, or null to keep it.
+    static function mapCidImages($html, $callback) {
+        if (stripos($html, 'cid:') === false)
+            return $html;
+
+        $tags = '~<!--.*?(?:-->|$)|<[a-z][\w:-]*(?:[^<>"\']++|"[^"]*"|\'[^\']*\')*>~is';
+        return preg_replace_callback($tags, function($tag) use ($callback) {
+            if (!preg_match('~^<img\s~i', $tag[0]))
+                return $tag[0];
+            $attrs = '~(\s+)([^\s=/>]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))~';
+            return preg_replace_callback($attrs, function($attr) use ($callback) {
+                if (strcasecmp($attr[2], 'src'))
+                    return $attr[0];
+                $src = trim(end($attr));
+                if (strncasecmp($src, 'cid:', 4))
+                    return $attr[0];
+                $replacement = $callback(substr($src, 4));
+                return isset($replacement) ? $attr[1].$replacement : $attr[0];
+            }, $tag[0]);
+        }, $html);
+    }
+
+    static function getInlineImageCids($html) {
+        $cids = array();
+        self::mapCidImages($html, function($cid) use (&$cids) {
+            $cids[] = $cid;
+        });
+        return $cids;
+    }
+
     static function viewableImages($html, $options=array(), $format=false,
             $attachmentReferences=null) {
-        // Sanitizing localizes file URLs back to CIDs. Sign after that step.
         if ($format || $attachmentReferences !== null)
             $html = self::sanitize($html, false, false, $attachmentReferences !== null);
-        $options +=array(
-                'disposition' => 'inline');
-        $html = preg_replace_callback('/("|&quot;)cid:([\w._-]{32})(?:\.([0-9]+))?("|&quot;)/',
-        function($match) use ($options, $attachmentReferences) {
-            if (!($file = AttachmentFile::lookup($match[2])))
-                return $match[0];
 
+        $options += array('disposition' => 'inline');
+        $html = self::mapCidImages($html, function($cid) use ($options, $attachmentReferences) {
+            if (!preg_match('/^([\w.-]{32})(?:\.([0-9]+))?$/D', $cid, $match)
+                    || !($file = AttachmentFile::lookup($match[1]))
+                    || !$file->isInlineSafeImage())
+                return null;
+
+            $reference = $match[2] ?? null;
             if ($attachmentReferences !== null) {
-                $id = Draft::clientImageReference($file->getId(), $match[3] === '' ? null : $match[3], $attachmentReferences);
+                $id = Draft::clientImageReference($file->getId(), $reference, $attachmentReferences);
                 if (!$id)
-                    return '""';
+                    return 'src=""';
                 $options['id'] = $id;
-            } elseif ($match[3] !== '') {
-                return $match[0];
+            } elseif ($reference !== null) {
+                return null;
             }
 
-            if (!$file->isInlineSafeImage())
-                return $match[0];
-
             $url = $file->getDownloadUrl($options);
-            return $url ? sprintf('"%s" data-cid="%s"', $url, $match[2]) : $match[0];
-        }, $html);
-        return $format ? Format::htmlchars($html) : $html;
+            return $url ? sprintf('src="%s" data-cid="%s"', $url, $match[1]) : null;
+        });
+        return $format ? self::htmlchars($html) : $html;
     }
 
 

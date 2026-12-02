@@ -144,10 +144,8 @@ class Draft extends VerySimpleModel {
     static function getAttachmentIds($body=false, $allowedFileIds=null) {
         $attachments = array();
         $body = Format::localizeInlineImages($body);
-        $matches = array();
-        if (preg_match_all('/"cid:([\\w.-]{32})"/', $body, $matches)) {
-            $files = AttachmentFile::objects()
-                ->filter(array('key__in' => $matches[1]));
+        if ($keys = Format::getInlineImageCids($body)) {
+            $files = AttachmentFile::objects()->filter(array('key__in' => $keys));
             foreach ($files as $F) {
                 if ($allowedFileIds !== null
                         && !isset($allowedFileIds[$F->getId()]))
@@ -170,14 +168,13 @@ class Draft extends VerySimpleModel {
      * with an existing body
      */
     function syncExistingAttachments() {
-        $matches = array();
-        if (!preg_match_all('/"cid:([\\w.-]{32})"/', $this->getBody(), $matches))
+        if (!($keys = Format::getInlineImageCids($this->getBody())))
             return;
 
         // Purge current attachments
         $this->attachments->deleteInlines();
         foreach (AttachmentFile::objects()
-            ->filter(array('key__in' => $matches[1]))
+            ->filter(array('key__in' => $keys))
             as $F
         ) {
             $this->attachments->upload($F->getId(), true);

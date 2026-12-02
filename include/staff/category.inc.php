@@ -21,7 +21,7 @@ if($category && $_REQUEST['a']!='add'){
                 $trans = $t->getComplex();
                 $info['trans'][$tag] = array(
                     'name' => $trans['name'],
-                    'description' => Format::viewableImages($trans['description']),
+                    'description' => $trans['description'],
                 );
                 break;
             }
@@ -33,7 +33,8 @@ if($category && $_REQUEST['a']!='add'){
     $submit_text=__('Add');
     $qs += array('a' => $_REQUEST['a']);
 }
-$info=Format::htmlchars(($errors && $_POST)?$_POST:$info, true);
+$values = ($errors && $_POST) ? $_POST : $info;
+$info = Format::htmlchars(array_diff_key($values, array_flip(['description', 'notes', 'trans'])), true);
 
 ?>
 <form action="categories.php?<?php echo Http::build_query($qs); ?>" method="post" class="save">
@@ -94,11 +95,11 @@ if (count($langs) > 1) { ?>
     $dname = 'description';
     if ($tag == $cfg->getPrimaryLanguage()) {
         $category = $info[$cname];
-        $desc = $info[$dname];
+        $desc = $values[$dname] ?? '';
     }
     else {
-        $category = $info['trans'][$code][$cname];
-        $desc = $info['trans'][$code][$dname];
+        $category = Format::htmlchars($values['trans'][$code][$cname] ?? '', true);
+        $desc = $values['trans'][$code][$dname] ?? '';
         $cname = "trans[$code][$cname]";
         $dname = "trans[$code][$dname]";
     } ?>
@@ -150,7 +151,7 @@ if (count($langs) > 1) { ?>
     </div>
     <textarea class="richtext" name="<?php echo $dname; ?>" cols="21" rows="12"
         style="width:100%;"><?php
-        echo Format::viewableImages($desc); ?></textarea>
+        echo Format::viewableImages($desc, [], true); ?></textarea>
     </div>
 <?php } ?>
 </div>
@@ -160,7 +161,7 @@ if (count($langs) > 1) { ?>
     <b><?php echo __('Internal Notes');?></b>:
     <span class="faded"><?php echo __("Be liberal, they're internal");?></span>
     <textarea class="richtext no-bar" name="notes" cols="21"
-        rows="8" style="width: 80%;"><?php echo Format::viewableImages($info['notes']); ?></textarea>
+        rows="8" style="width: 80%;"><?php echo Format::viewableImages($values['notes'] ?? '', [], true); ?></textarea>
 </div>
 
 

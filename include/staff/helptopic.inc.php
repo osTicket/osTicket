@@ -20,7 +20,8 @@ if($topic && $_REQUEST['a']!='add') {
     $qs += array('a' => $_REQUEST['a']);
     $forms = TicketForm::objects();
 }
-$info=Format::htmlchars(($errors && $_POST)?$_POST:$info, true);
+$values = ($errors && $_POST) ? $_POST : $info;
+$info = Format::htmlchars(array_diff_key($values, ['notes' => true]), true);
 ?>
 
 <h2><?php echo $title; ?>
@@ -106,7 +107,7 @@ $info=Format::htmlchars(($errors && $_POST)?$_POST:$info, true);
         </div>
 
         <textarea class="richtext no-bar" name="notes" cols="21"
-            rows="8" style="width: 80%;"><?php echo Format::viewableImages($info['notes']); ?></textarea>
+            rows="8" style="width: 80%;"><?php echo Format::viewableImages($values['notes'] ?? '', [], true); ?></textarea>
 
 </div>
 

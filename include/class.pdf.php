@@ -59,27 +59,18 @@ class mPDFWithLocalImages extends Mpdf {
         $self = $this;
         // Remote avatars cannot load under the PDF resource guard.
         $html = preg_replace('~<img\b[^>]*\bclass="avatar"[^>]*\bsrc="(?:https?:)?//[^"]*"[^>]*>~i', '', $html);
-        $images = $cids = array();
-        // Try and get information for all the files in one query
-        if (preg_match_all('/\bsrc\s*=\s*(["\'])\s*cid:\s*([\w._-]{32})\s*\1/i', $html, $cids)) {
-            foreach (AttachmentFile::objects()
-                ->filter(array('key__in' => $cids[2]))
-                as $file
-            ) {
+        $images = array();
+        if ($cids = Format::getInlineImageCids($html)) {
+            foreach (AttachmentFile::objects()->filter(array('key__in' => $cids)) as $file)
                 $images[strtolower($file->getKey())] = $file;
-            }
         }
-        $args[0] = preg_replace_callback('/\bsrc\s*=\s*(["\'])\s*cid:\s*([\w._-]{32})\s*\1/i',
-            function($match) use ($self, $images, &$filenumber) {
-                if (!($file = @$images[strtolower($match[2])]))
-                    return $match[0]; // leave unchanged if not resolvable
-                $key = "__attached_file_".$filenumber++;
-                $self->imageVars[$key] = $file->getData();
-                // Preserve attribute formatting: src="var:..."
-                return 'src='.$match[1].'var:'.$key.$match[1];
-            },
-            $html
-        );
+        $args[0] = Format::mapCidImages($html, function($cid) use ($self, $images, &$filenumber) {
+            if (!isset($images[strtolower($cid)]))
+                return null;
+            $key = "__attached_file_".$filenumber++;
+            $self->imageVars[$key] = $images[strtolower($cid)]->getData();
+            return 'src="var:'.$key.'"';
+        });
         // unregister phar stream to mitigate vulnerability in mpdf library
        @stream_wrapper_unregister('phar');
        @stream_wrapper_unregister('php');

@@ -16,7 +16,8 @@ if ($list) {
     $newcount=4;
 }
 
-$info=Format::htmlchars(($errors && $_POST) ? array_merge($info,$_POST) : $info, true);
+$values = ($errors && $_POST) ? array_merge($info, $_POST) : $info;
+$info = Format::htmlchars(array_diff_key($values, ['notes' => true]), true);
 
 ?>
 <form action="" method="post" class="save">
@@ -105,7 +106,7 @@ $info=Format::htmlchars(($errors && $_POST) ? array_merge($info,$_POST) : $info,
         <tr>
             <td colspan="7"><textarea name="notes" class="richtext no-bar"
                 rows="6" cols="80"><?php
-                echo Format::viewableImages($info['notes']); ?></textarea>
+                echo Format::viewableImages($values['notes'] ?? '', [], true); ?></textarea>
             </td>
         </tr>
     </tbody>

@@ -1802,6 +1802,8 @@ implements TemplateVariable {
         }
 
         $attached_files = array();
+        $imageCids = $entry->format == 'html' ? Format::getInlineImageCids($body) : array();
+        $inlineKeys = array();
         foreach (array(
             // Web uploads and canned attachments
             $vars['files'],
@@ -1815,7 +1817,7 @@ implements TemplateVariable {
                 // Detect *inline* email attachments
                 foreach ($files as $i=>$a) {
                     if (isset($a['cid']) && $a['cid']
-                            && strpos($body, 'cid:'.$a['cid']) !== false)
+                            && in_array($a['cid'], $imageCids, true))
                         $files[$i]['inline'] = true;
                 }
                 foreach ($entry->normalizeFileInfo($files) as $F) {
@@ -1831,33 +1833,21 @@ implements TemplateVariable {
             }
         }
 
-        // Change <img src="cid:"> inside the message to point to a unique
-        // hash-code for the attachment. Since the content-id will be
-        // discarded, only the unique hash-code (key) will be available to
-        // retrieve the image later
-        foreach ($attached_files as $key => $a) {
-            if (empty($a['inline']))
-                continue;
-
-            if (isset($a['cid']) && $a['cid']) {
-                $body = preg_replace('/src=("|\'|\b)(?:cid:)?'
-                    . preg_quote($a['cid'], '/').'\1/i',
-                    'src="cid:'.$key.'"', $body);
+        // Map this message's MIME Content-IDs to their stored file keys.
+        // Only inline image sources refer to files. CID-like prose is text.
+        foreach ($attached_files as $key => $file) {
+            if (!empty($file['inline'])) {
+                $inlineKeys[strtolower($key)] = $key;
+                if (!empty($file['cid']))
+                    $inlineKeys[strtolower($file['cid'])] = $key;
             }
         }
-
-        // Web and email messages must not retain unrelated CIDs:
-        // mail and PDF rendering can resolve those keys independently.
-        // Rewrite MIME CIDs above before checking stored file keys.
-        if ($allowedFileIds !== null) {
-            $allowedKeys = array_fill_keys(array_map('strtolower',
-                array_keys($attached_files)), true);
-            $body = preg_replace_callback('/cid:([\w.@-]+)/i',
-                function($match) use ($allowedKeys) {
-                    return isset($allowedKeys[strtolower($match[1])])
-                        ? $match[0] : '';
-                }, $body);
-        }
+        if ($entry->format == 'html')
+            $body = Format::mapCidImages($body, function($cid) use ($inlineKeys, $allowedFileIds) {
+                if (isset($inlineKeys[strtolower($cid)]))
+                    return 'src="cid:'.$inlineKeys[strtolower($cid)].'"';
+                return $allowedFileIds === null ? null : 'src=""';
+            });
 
         // Set body here after it was rewritten to capture the stored file
         // keys (above)
