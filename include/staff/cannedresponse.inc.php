@@ -15,6 +15,7 @@ if($canned && $_REQUEST['a']!='add'){
     $info['isenabled']=isset($info['isenabled'])?$info['isenabled']:1;
     $qs += array('a' => $_REQUEST['a']);
 }
+$imageOptions = $canned ? ['type' => 'C', 'object_id' => $canned->getId()] : [];
 $values = ($errors && $_POST) ? $_POST : $info;
 $info = Format::htmlchars(array_diff_key($values, array_flip(['response', 'notes'])), true);
 
@@ -86,8 +87,8 @@ $info = Format::htmlchars(array_diff_key($values, array_flip(['response', 'notes
                     data-root-context="cannedresponse"
                     style="width:98%;" class="richtext draft draft-delete" <?php
     list($draft, $attrs) = Draft::getDraftAndDataAttrs('canned',
-        is_object($canned) ? $canned->getId() : false, $values['response'] ?? '');
-    echo $attrs; ?>><?php echo $draft ?: Format::viewableImages($values['response'] ?? '', [], true);
+        is_object($canned) ? $canned->getId() : false, $values['response'] ?? '', $imageOptions);
+    echo $attrs; ?>><?php echo $draft ?: Format::viewableImages($values['response'] ?? '', $imageOptions, true);
                 ?></textarea>
                 <div><h3><?php echo __('Canned Attachments'); ?> <?php echo __('(optional)'); ?>
                 &nbsp;<i class="help-tip icon-question-sign" href="#canned_attachments"></i></h3>

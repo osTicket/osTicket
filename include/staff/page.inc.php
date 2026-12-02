@@ -33,6 +33,7 @@ if($page && $_REQUEST['a']!='add'){
     $info['isactive']=isset($info['isactive'])?$info['isactive']:0;
     $qs += array('a' => $_REQUEST['a']);
 }
+$imageOptions = $page ? $page->getInlineImageOptions() : [];
 $values = ($errors && $_POST) ? $_POST : $info;
 $info = Format::htmlchars(array_diff_key($values, array_flip(['body', 'trans', 'notes'])), true);
 ?>
@@ -148,8 +149,8 @@ else
           data-width="<?php echo $width; ?>"
 <?php
     if (!$info['type'] || $info['type'] == 'thank-you') echo 'data-root-context="thank-you"';
-    list($draft, $attrs) = Draft::getDraftAndDataAttrs('page', $info['id'], $values['body'] ?? '');
-    echo $attrs; ?>><?php echo $draft ?: Format::viewableImages($values['body'] ?? '', [], true); ?></textarea>
+    list($draft, $attrs) = Draft::getDraftAndDataAttrs('page', $info['id'], $values['body'] ?? '', $imageOptions);
+    echo $attrs; ?>><?php echo $draft ?: Format::viewableImages($values['body'] ?? '', $imageOptions, true); ?></textarea>
       </div>
 
 <?php if ($langs && $page) {
@@ -162,8 +163,8 @@ else
 <?php if ($info['type'] == 'thank-you') echo 'data-root-context="thank-you"'; ?>
           style="width:100%" class="richtext draft" data-width="<?php echo $width; ?>"
 <?php
-    list($draft, $attrs) = Draft::getDraftAndDataAttrs('page', $info['id'].'.'.$tag, $values['trans'][$tag]['body'] ?? '');
-    echo $attrs; ?>><?php echo $draft ?: Format::viewableImages($values['trans'][$tag]['body'] ?? '', [], true); ?></textarea>
+    list($draft, $attrs) = Draft::getDraftAndDataAttrs('page', $info['id'].'.'.$tag, $values['trans'][$tag]['body'] ?? '', $imageOptions);
+    echo $attrs; ?>><?php echo $draft ?: Format::viewableImages($values['trans'][$tag]['body'] ?? '', $imageOptions, true); ?></textarea>
       </div>
 <?php }
 } ?>

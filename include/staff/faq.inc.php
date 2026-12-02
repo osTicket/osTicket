@@ -38,6 +38,7 @@ if($faq && $faq->getId()){
     }
 }
 //TODO: Add attachment support.
+$imageOptions = $faq ? ['type' => 'F', 'object_id' => $faq->getId()] : [];
 $values = ($errors && $_POST) ? $_POST : $info;
 $info = Format::htmlchars(array_diff_key($values, array_flip(['answer', 'notes', 'trans'])), true);
 $qstr = Http::build_query($qs);
@@ -188,8 +189,8 @@ if ($faq && count($langs) > 1) { ?>
     <textarea name="<?php echo $aname; ?>" cols="21" rows="12"
         data-width="670px"
         class="richtext draft" <?php
-list($draft, $attrs) = Draft::getDraftAndDataAttrs('faq', $namespace, $answer);
-echo $attrs; ?>><?php echo $draft ?: Format::viewableImages($answer, [], true);
+list($draft, $attrs) = Draft::getDraftAndDataAttrs('faq', $namespace, $answer, $imageOptions);
+echo $attrs; ?>><?php echo $draft ?: Format::viewableImages($answer, $imageOptions, true);
         ?></textarea>
 
     </div>

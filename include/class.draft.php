@@ -108,7 +108,7 @@ class Draft extends VerySimpleModel {
         return [$body, $allowed];
     }
 
-    static function getDraftAndDataAttrs($namespace, $id=0, $original='') {
+    static function getDraftAndDataAttrs($namespace, $id=0, $original='', $imageOptions=[]) {
         $attrs = array(sprintf('data-draft-namespace="%s"', Format::htmlchars($namespace)));
         $criteria = array(
             'namespace' => $namespace,
@@ -128,7 +128,7 @@ class Draft extends VerySimpleModel {
                 $draft ?: null);
         }
         $attrs[] = sprintf('data-draft-original="%s"',
-            Format::viewableImages($original, [], true, $allowedFileIds));
+            Format::viewableImages($original, $imageOptions, true, $allowedFileIds));
 
         return array($draft ? $draft->getBodyWithImages(true, $allowedFileIds) : '',
             implode(' ', $attrs));
