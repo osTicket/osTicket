@@ -173,7 +173,8 @@ class DraftAjaxAPI extends AjaxController {
             if (substr($namespace, -12) != substr(session_id(), -12))
                 Http::response(404, "Draft not found");
             try {
-                $draft = Draft::lookupByNamespaceAndStaff($namespace, 0);
+                $draft = Draft::lookupByNamespaceAndStaff($namespace,
+                    Draft::GUEST_OWNER_ID);
             }
             catch (DoesNotExist $e) {
                 Http::response(205, "Draft not found. Create one first");

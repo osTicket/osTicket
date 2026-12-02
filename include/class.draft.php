@@ -18,6 +18,8 @@
  */
 class Draft extends VerySimpleModel {
 
+    const GUEST_OWNER_ID = 1 << 31;
+
     static $meta = array(
         'table' => DRAFT_TABLE,
         'pk' => array('id'),
@@ -46,7 +48,7 @@ class Draft extends VerySimpleModel {
         if ($user)
             return $user->getId();
 
-        return 1 << 31;
+        return self::GUEST_OWNER_ID;
     }
 
     static function getDraftAndDataAttrs($namespace, $id=0, $original='') {
