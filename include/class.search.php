@@ -964,10 +964,9 @@ class SavedQueue extends CustomQueue {
         if ($criteria && is_array($criteria))
             $queues->filter($criteria);
 
-       $counts = array();
-        $query = Ticket::objects();
-        // Apply tickets visibility for the agent
-        $query = $agent->applyVisibility($query, true);
+        $counts = array();
+        // Each badge counts distinct tickets. Keep the aggregate to one row.
+        $query = Ticket::objects()->filter($agent->getTicketsVisibility(true));
         // Aggregate constraints
         foreach ($queues as $queue) {
             $Q = $queue->getBasicQuery();
@@ -1017,7 +1016,8 @@ class SavedQueue extends CustomQueue {
         }
 
         try {
-            $counts = array_merge($counts, $query->values()->one());
+            if ($query->aggregated)
+                $counts = array_merge($counts, $query->values()->one());
         }  catch (Exception $ex) {
             foreach ($queues as $q)
                 $counts['q'.$q->getId()] = $q->getTotal();
