@@ -393,10 +393,31 @@ class Format {
     }
 
     static function localizeInlineImages($text) {
-        // Change file.php urls back to content-id's
-        return preg_replace(
-            '`<img src="(?:https?:/)?(?:/[^/"]+)*?/file\\.php\\?(?:\w+=[^&"]+&(?:amp;)?)*?key=([^&]+)[^"]*`',
-            '<img src="cid:$1', $text);
+        if (stripos((string) $text, '/file.php?') === false)
+            return $text;
+
+        // Consume whole tags so quoted attributes and comments are left intact.
+        $tags = '~<!--.*?(?:-->|$)|<[a-z][\w:-]*(?:[^<>"\']++|"[^"]*"|\'[^\']*\')*>~is';
+        return preg_replace_callback($tags, function($tag) {
+            if (!preg_match('~^<img\s~i', $tag[0]))
+                return $tag[0];
+
+            $attributes = '~(\s+)([^\s=/>]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))~';
+            return preg_replace_callback($attributes, function($attr) {
+                if (strcasecmp($attr[2], 'src'))
+                    return $attr[0];
+
+                $url = html_entity_decode(end($attr), ENT_QUOTES, 'UTF-8');
+                $parts = parse_url($url);
+                if (!isset($parts['path'], $parts['query'])
+                        || (isset($parts['scheme']) && !in_array(strtolower($parts['scheme']), ['http', 'https'], true))
+                        || !preg_match('~/file\.php$~D', $parts['path'])
+                        || !preg_match('~(?:^|&)key=([\w.-]{32})(?:&|$)~D', $parts['query'], $key))
+                    return $attr[0];
+
+                return $attr[1].'src="cid:'.$key[1].'"';
+            }, $tag[0]);
+        }, $text);
     }
 
     // Portal drafts can quote two different entries that use the same file.
