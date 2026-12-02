@@ -671,8 +671,8 @@ abstract class StaffAuthenticationBackend  extends AuthenticationBackend {
         $authsession['2fa'] =  $auth2fa;
         // Set TIME_BOMB to regenerate the session 10 seconds after login
         $_SESSION['TIME_BOMB'] = time() + 10;
-        // Set session token
-        $staff->setSessionToken();
+        // Start a fresh idle window even if the previous login timed out.
+        $staff->setSessionToken($staff->getSessionToken());
         // Set Auth Key
         $staff->setAuthKey($authkey);
         Signal::send('auth.login.succeeded', $staff);
