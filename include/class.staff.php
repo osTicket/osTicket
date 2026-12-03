@@ -498,8 +498,9 @@ implements AuthenticatedUser, EmailContact, TemplateVariable, Searchable {
                     if ($info['public'] || !$childDeptId || ($childDeptId && in_array($childDeptId, $staffDepts)))
                         $topicsClean[$id] = $info['topic'];
                     $parent = Topic::lookup($info['pid']);
-                    if (!$parent->isPublic() && $parent->getDeptId() && !in_array($parent->getDeptId(), $staffDepts)) {
-                        //hide child if parent topic is private and no access to parent topic dept_id
+                    if (!$parent || (!$parent->isPublic() && $parent->getDeptId()
+                            && !in_array($parent->getDeptId(), $staffDepts))) {
+                        // Hide the child if the parent is missing or outside the agent's access.
                         unset($topicsClean[$id]);
                     }
                 } elseif ($info['public']) {
