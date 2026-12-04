@@ -543,4 +543,3 @@ interface ITicketUser {
     function getTicket();
  */
 }
-?>

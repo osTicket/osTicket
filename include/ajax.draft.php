@@ -500,4 +500,3 @@ class DraftAjaxAPI extends AjaxController {
     }
 
 }
-?>

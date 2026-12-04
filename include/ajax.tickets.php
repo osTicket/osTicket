@@ -2123,4 +2123,3 @@ class TicketsAjaxAPI extends AjaxController {
 
     }
 }
-?>

@@ -283,5 +283,3 @@ class Draft extends VerySimpleModel {
             WHERE a.type = 'D' AND a.object_id > 0 AND d.id IS NULL");
     }
 }
-
-?>

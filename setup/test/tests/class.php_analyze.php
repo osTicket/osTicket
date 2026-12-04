@@ -420,4 +420,3 @@ class SourceAnalyzer extends Test {
         }
     }
 }
-?>

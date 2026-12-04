@@ -3560,5 +3560,3 @@ class ThreadActivity implements TemplateVariable {
         );
     }
 }
-
-?>

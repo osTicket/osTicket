@@ -484,4 +484,3 @@ class DynamicFormsAjaxAPI extends AjaxController {
         ));
     }
 }
-?>

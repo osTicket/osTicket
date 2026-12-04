@@ -696,5 +696,3 @@ class osTicket {
         return $ost;
     }
 }
-
-?>
