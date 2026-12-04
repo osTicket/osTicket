@@ -3012,7 +3012,8 @@ class HtmlThreadEntryBody extends ThreadEntryBody {
                 ? Format::editor_spacing(parent::getClean())
                 : parent::getClean();
 
-        return Format::sanitize($clean, false, false, $clientImages);
+        // The editor uses entities for literal tag characters.
+        return Format::sanitize($clean, false, false, $clientImages, false);
     }
 
     function getSearchable() {
@@ -3037,7 +3038,8 @@ class HtmlThreadEntryBody extends ThreadEntryBody {
 
         // Older entries may have been stored before the sanitizer rejected
         // malformed style tags. Recheck them before rendering or exporting.
-        $body = Format::sanitize($this->body);
+        // Keep stored entities as text while rechecking real HTML tags.
+        $body = Format::sanitize($this->body, false, false, false, false);
         switch ($output) {
         case 'email':
             return $body;

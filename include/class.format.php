@@ -440,12 +440,12 @@ class Format {
             }, $html);
     }
 
-    static function sanitize($text, $striptags=false, $spec=false, $clientImages=false) {
+    static function sanitize($text, $striptags=false, $spec=false, $clientImages=false, $decode=true) {
         // Localize inline images before sanitizing content
         $text = $clientImages ? self::localizeClientImages($text) : self::localizeInlineImages($text);
 
         //balance and neutralize unsafe tags.
-        $text = Format::safe_html($text, array('spec' => $spec));
+        $text = Format::safe_html($text, array('spec' => $spec, 'decode' => $decode));
 
         //If requested - strip tags with decoding disabled.
         return $striptags?Format::striptags($text, false):$text;
