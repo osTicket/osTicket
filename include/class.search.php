@@ -1399,6 +1399,12 @@ class AssigneeChoiceField extends ChoiceField {
         case '!includes':
             $Q->negate();
         case 'includes':
+            // A saved queue may contain one assignee as a scalar choice.
+            if (is_string($value) && $value !== '')
+                $value = array($value => $value);
+            elseif (!is_array($value))
+                $value = array();
+
             $teams = $agents = array();
             $matches = count($value);
             foreach ($value as $id => $ST) {
