@@ -664,14 +664,15 @@ namespace osTicket\Mail {
     use Laminas\Mail\Transport\SmtpOptions as SmtpSettings;
     class SmtpOptions extends SmtpSettings {
         public function __construct(AccountSetting $setting) {
-            parent::__construct($this->buildOptions($setting));
+            $options = $this->buildOptions($setting);
+            // A relay may close the connection after accepting the message.
+            $options['connection_config']['use_complete_quit'] = false;
+            parent::__construct($options);
         }
 
         // Build out SmtpOptions options based on SmtpAccount Settings
         private function buildOptions(AccountSetting $setting) {
-            // Dont send 'QUIT' on __destruct()
             $config = [
-                'use_complete_quit' => false,
                 'novalidatecert' => true
             ];
             $connect = $setting->getConnectionConfig();
