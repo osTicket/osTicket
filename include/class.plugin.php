@@ -585,7 +585,7 @@ class Plugin extends VerySimpleModel {
             $this->isPhar());
         // Auto upgrade / downgrade plugins on-load - if we have version
         // mismatch. See upgrade routine for more information
-        if ($this->info['version'] && $this->getVersion() != $this->info['verion'])
+        if ($this->info['version'] && $this->getVersion() != $this->info['version'])
             $this->upgrade();
     }
 
