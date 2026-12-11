@@ -261,6 +261,28 @@ if (($bks=Staff2FABackend::allRegistered())) {
             </td>
         </tr>
         <tr>
+            <td><?php echo __('Default Reply To'); ?>:
+              <div class="faded"><?php echo __('Recipients selected when replying to a ticket'); ?></div>
+            </td>
+            <td>
+                <select name="default_reply_to">
+                  <?php
+                  $options = array(
+                      'all' => __('All Active Recipients'),
+                      'user' => __('Ticket Owner'),
+                      'none' => __('Do Not Email Reply'),
+                  );
+                  foreach ($options as $key => $label) {
+                      echo sprintf('<option value="%s" %s>%s</option>',
+                          $key,
+                          ($staff->default_reply_to == $key) ? 'selected="selected"' : '',
+                          $label);
+                  }
+                  ?>
+                </select>
+            </td>
+        </tr>
+        <tr>
             <td>
                 <?php echo __('Default Ticket Queue'); ?>:
             </td>
