@@ -93,6 +93,7 @@ implements AuthenticatedUser, EmailContact, TemplateVariable, Searchable {
                     // Defaults
                     array(
                         'default_from_name' => '',
+                        'default_reply_to' => 'all',
                         'datetime_format'   => '',
                         'thread_view_order' => '',
                         'default_ticket_queue_id' => 0,
@@ -894,6 +895,9 @@ implements AuthenticatedUser, EmailContact, TemplateVariable, Searchable {
         $_config->updateAll(array(
                     'datetime_format' => $vars['datetime_format'],
                     'default_from_name' => $vars['default_from_name'],
+                    'default_reply_to' => isset($vars['default_reply_to'])
+                        && in_array($vars['default_reply_to'], array('all', 'user', 'none'), true)
+                            ? $vars['default_reply_to'] : 'all',
                     'default_2fa' => $vars['default_2fa'],
                     'thread_view_order' => $vars['thread_view_order'],
                     'default_ticket_queue_id' => $vars['default_ticket_queue_id'],

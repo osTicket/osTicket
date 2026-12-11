@@ -806,7 +806,8 @@ if ($errors['err'] && isset($_POST['a'])) {
     </ul>
     <?php
     if ($role->hasPerm(Ticket::PERM_REPLY) && !($blockReply)) {
-        $replyTo = $_POST['reply-to'] ?: 'all';
+        $replyTo = !empty($_POST['reply-to'])
+            ? $_POST['reply-to'] : $thisstaff->default_reply_to;
         $emailReply = ($replyTo != 'none');
         ?>
     <form id="reply" class="tab_content spellcheck exclusive save"
@@ -981,7 +982,8 @@ if ($errors['err'] && isset($_POST['a'])) {
                                 __('Do Not Email Reply'))
                             );
 
-                    $replyTo = $_POST['reply-to'] ?: 'all';
+                    $replyTo = !empty($_POST['reply-to'])
+                        ? $_POST['reply-to'] : $thisstaff->default_reply_to;
                     $emailReply = ($replyTo != 'none');
                     ?>
                     <select id="reply-to" name="reply-to">
