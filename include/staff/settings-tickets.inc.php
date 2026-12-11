@@ -188,6 +188,28 @@ if(!($maxfileuploads=ini_get('max_file_uploads')))
             </td>
         </tr>
         <tr>
+            <td><?php echo __('Default Reply Recipients'); ?>:</td>
+            <td>
+                <select name="default_reply_to">
+                    <?php
+                    $options = array(
+                        'all' => __('All Active Recipients'),
+                        'user' => __('Ticket Owner'),
+                        'none' => __('Do Not Email Reply'),
+                    );
+                    foreach ($options as $key => $label) {
+                        echo sprintf('<option value="%s" %s>%s</option>',
+                            $key,
+                            ($config['default_reply_to'] == $key) ? 'selected="selected"' : '',
+                            $label);
+                    }
+                    ?>
+                </select>
+                <i class="help-tip icon-question-sign" href="#default_reply_to"></i>
+                <span class="error"><?php echo $errors['default_reply_to']; ?></span>
+            </td>
+        </tr>
+        <tr>
             <td><?php echo __('Maximum <b>Open</b> Tickets');?>:</td>
             <td>
                 <input type="text" name="max_open_tickets" size=4 value="<?php echo $config['max_open_tickets']; ?>">
