@@ -50,18 +50,19 @@ if($_POST) {
             if ($client = UserAuthenticationBackend::processSignOn($errors)) {
                 Http::redirect('index.php');
             }
-            elseif (isset($errors['msg'])) {
-                $banner = $errors['msg'];
-            }
+            else
+                $banner = __('We could not verify this reset request. Request a new link or contact your administrator.');
             break;
     }
 }
 elseif ($_GET['token']) {
     $banner = __('Re-enter your username or email');
     $inc = 'pwreset.login.php';
-    if (!($acct = ClientAccount::lookupByResetToken($_GET['token'])))
-        Http::redirect('index.php');
-    if (!$acct->isConfirmed()) {
+    if (!($acct = ClientAccount::lookupByResetToken($_GET['token']))) {
+        $inc = 'pwreset.request.php';
+        $banner = __('We could not verify this reset request. Request a new link or contact your administrator.');
+    }
+    elseif (!$acct->isConfirmed()) {
         $inc = 'register.confirmed.inc.php';
         $acct->confirm();
         // FIXME: The account has to be uncached in order for the lookup

@@ -25,6 +25,7 @@ $info = ($_POST)?Format::htmlchars($_POST):array();
                 autocorrect="off" autocapitalize="off"/>
         </fieldset>
         <input class="submit" type="submit" name="submit" value="Login"/>
+        <a href="pwreset.php"><?php echo __('Request a new link'); ?></a>
     </form>
 
     <div id="company">

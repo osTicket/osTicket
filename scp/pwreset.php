@@ -51,8 +51,10 @@ if($_POST) {
                 if (!$staff->hasPassword()
                         || (($bk=$staff->getAuthBackend()) && !($bk instanceof osTicketStaffAuthentication)))
                     $msg = __('Unable to reset password. Contact your administrator');
-                elseif (!$staff->sendResetEmail())
+                else {
+                    $staff->sendResetEmail();
                     $tpl = 'pwreset.sent.php';
+                }
             }
             else
                 $tpl = 'pwreset.sent.php';
@@ -81,9 +83,8 @@ if($_POST) {
                 $info = array('page' => 'index.php');
                 Http::redirect($info['page']);
             }
-            elseif (isset($errors['msg'])) {
-                $msg = $errors['msg'];
-            }
+            else
+                $msg = __('We could not verify this reset request. Request a new link or contact your administrator.');
             break;
     }
 }
@@ -96,7 +97,7 @@ elseif ($_GET['token']) {
         // TODO: Detect staff confirmation (for welcome email)
         $tpl = 'pwreset.login.php';
     else
-        header('Location: index.php');
+        $msg = __('We could not verify this reset request. Request a new link or contact your administrator.');
 }
 elseif ($cfg->allowPasswordReset()) {
     $msg = __('Enter your username or email address below');
