@@ -50,45 +50,37 @@ if($_POST) {
             if ($client = UserAuthenticationBackend::processSignOn($errors)) {
                 Http::redirect('index.php');
             }
-            elseif (isset($errors['msg'])) {
-                $banner = $errors['msg'];
-            }
+            else
+                $banner = __('We could not verify this reset request. Request a new link or contact your administrator.');
             break;
     }
 }
 elseif ($_GET['token']) {
     $banner = __('Re-enter your username or email');
     $inc = 'pwreset.login.php';
-    $_config = new Config('pwreset');
-    if (!($ts = $_config->lastModified($_GET['token']))
-            || ($ost->getConfig()->getPwResetWindow() < (time() - strtotime($ts))))
-        Http::redirect('index.php');
-    if (($id = $_config->get($_GET['token']))
-            && ($acct = ClientAccount::lookup(array('user_id'=>substr($id,1))))) {
-        if (!$acct->isConfirmed()) {
-            $inc = 'register.confirmed.inc.php';
-            $acct->confirm();
-            // FIXME: The account has to be uncached in order for the lookup
-            // in the ::processSignOn to detect the confirmation
-            ModelInstanceManager::uncache($acct);
-            // Log the user in
-            if ($client = UserAuthenticationBackend::processSignOn($errors)) {
-                if ($acct->hasPassword() && !$acct->get('backend')) {
-                    $acct->cancelResetTokens();
-                }
-                // No password setup yet -- force one to be created
-                else {
-                    $_SESSION['_client']['reset-token'] = $_GET['token'];
-                    $acct->forcePasswdReset();
-                }
-                Http::redirect('account.php?confirmed');
+    if (!($acct = ClientAccount::lookupByResetToken($_GET['token']))) {
+        $inc = 'pwreset.request.php';
+        $banner = __('We could not verify this reset request. Request a new link or contact your administrator.');
+    }
+    elseif (!$acct->isConfirmed()) {
+        $inc = 'register.confirmed.inc.php';
+        $acct->confirm();
+        // FIXME: The account has to be uncached in order for the lookup
+        // in the ::processSignOn to detect the confirmation
+        ModelInstanceManager::uncache($acct);
+        // Log the user in
+        if ($client = UserAuthenticationBackend::processSignOn($errors)) {
+            if ($acct->hasPassword() && !$acct->get('backend')) {
+                $acct->cancelResetTokens();
             }
+            // No password setup yet -- force one to be created
+            else {
+                $_SESSION['_client']['reset-token'] = $_GET['token'];
+                $acct->forcePasswdReset();
+            }
+            Http::redirect('account.php?confirmed');
         }
     }
-    elseif ($id && ($user = User::lookup($id)))
-        $inc = 'pwreset.create.php';
-    else
-        Http::redirect('index.php');
 }
 else {
     $banner = __('Enter your username or email address below');

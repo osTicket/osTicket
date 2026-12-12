@@ -1272,19 +1272,14 @@ class PasswordResetTokenBackend extends StaffAuthenticationBackend {
                 || !is_string($_POST['userid'])
                 || !is_string($_POST['token']))
             return false;
-        elseif (!($_config = new Config('pwreset')))
-            return false;
 
         $staff = StaffSession::lookup($_POST['userid']);
         if (!$staff || !$staff->getId())
             $errors['msg'] = __('Invalid user-id given');
         elseif (!$ost->getConfig()->allowPasswordReset() && $staff->hasPassword())
             $errors['msg'] = __('Password resets are disabled');
-        elseif (!($id = $_config->get($_POST['token']))
+        elseif (!($id = ConfigItem::getValidResetTokenOwner($_POST['token'], $ost->getConfig()->getPwResetWindow()))
                 || $id != $staff->getId())
-            $errors['msg'] = __('Invalid reset token');
-        elseif (!($ts = $_config->lastModified($_POST['token']))
-                || ($ost->getConfig()->getPwResetWindow() < (time() - strtotime($ts))))
             $errors['msg'] = __('Invalid reset token');
         elseif (!$staff->forcePasswdRest())
             $errors['msg'] = __('Unable to reset password');
@@ -1490,17 +1485,12 @@ class ClientPasswordResetTokenBackend extends UserAuthenticationBackend {
 
         if (!isset($_POST['userid']) || !isset($_POST['token']))
             return false;
-        elseif (!($_config = new Config('pwreset')))
-            return false;
         elseif (!($acct = ClientAccount::lookupByUsername($_POST['userid']))
                 || !$acct->getId()
                 || !($client = new ClientSession(new EndUser($acct->getUser()))))
             $errors['msg'] = __('Invalid user-id given');
-        elseif (!($id = $_config->get($_POST['token']))
+        elseif (!($id = ConfigItem::getValidResetTokenOwner($_POST['token'], $ost->getConfig()->getPwResetWindow()))
                 || $id != 'c'.$client->getId())
-            $errors['msg'] = __('Invalid reset token');
-        elseif (!($ts = $_config->lastModified($_POST['token']))
-                || ($ost->getConfig()->getPwResetWindow() < (time() - strtotime($ts))))
             $errors['msg'] = __('Invalid reset token');
         elseif (!$acct->forcePasswdReset())
             $errors['msg'] = __('Unable to reset password');
@@ -1524,24 +1514,11 @@ class ClientAcctConfirmationTokenBackend extends UserAuthenticationBackend {
     }
 
     function signOn($errors=array()) {
-        global $ost;
+        if (!isset($_GET['token'])
+                || !($acct = ClientAccount::lookupByResetToken($_GET['token'])))
+            return false;
 
-        if (!isset($_GET['token']))
-            return false;
-        elseif (!($_config = new Config('pwreset')))
-            return false;
-        elseif (!($id = $_config->get($_GET['token'])))
-            return false;
-        elseif (!($ts = $_config->lastModified($_GET['token']))
-                || ($ost->getConfig()->getPwResetWindow() < (time() - strtotime($ts))))
-            return false;
-        elseif (!($acct = ClientAccount::lookup(array('user_id'=>substr($id,1))))
-                || !$acct->getId()
-                || $id != 'c'.$acct->getUserId()
-                || !($client = new ClientSession(new EndUser($acct->getUser()))))
-            return false;
-        else
-            return $client;
+        return new ClientSession(new EndUser($acct->getUser()));
     }
 }
 UserAuthenticationBackend::register('ClientAcctConfirmationTokenBackend');

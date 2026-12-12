@@ -394,6 +394,17 @@ class EndUser extends BaseAuthenticatedUser {
 
 class ClientAccount extends UserAccount {
 
+    static function lookupByResetToken($token) {
+        global $cfg;
+
+        $owner = ConfigItem::getValidResetTokenOwner($token, $cfg->getPwResetWindow());
+        if (!$owner || $owner[0] !== 'c' || !ctype_digit(substr($owner, 1)))
+            return null;
+
+        $account = static::lookup(array('user_id' => substr($owner, 1)));
+        return $account && $owner === 'c'.$account->getUserId() ? $account : null;
+    }
+
     function check_passwd($password, $autoupdate=true) {
 
         /*bcrypt based password match*/
@@ -453,14 +464,8 @@ class ClientAccount extends UserAccount {
 
 
 		if ($rtoken) {
-			$_config = new Config('pwreset');
-			if ($_config->get($rtoken) != 'c'.$this->getUserId())
-				$errors['err'] =
-					__('Invalid reset token. Logout and try again');
-			elseif (!($ts = $_config->lastModified($rtoken))
-					|| ($cfg->getPwResetWindow() < (time() - strtotime($ts))))
-				$errors['err'] =
-					__('Invalid reset token. Logout and try again');
+			if (ConfigItem::getValidResetTokenOwner($rtoken, $cfg->getPwResetWindow()) !== ('c'.$this->getUserId()))
+				$errors['err'] = __('Invalid reset token. Logout and try again');
 			if ($errors['err'])
 				unset($_SESSION['_client']['reset-token']);
 			else {

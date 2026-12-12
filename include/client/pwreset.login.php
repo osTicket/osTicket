@@ -20,6 +20,7 @@ $userid=Format::input($_POST['userid']);
     </div>
     <p>
         <input class="btn" type="submit" value="Login">
+        <a href="pwreset.php"><?php echo __('Request a new link'); ?></a>
     </p>
     </div>
 </form>

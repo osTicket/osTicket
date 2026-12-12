@@ -85,14 +85,8 @@ class StaffAjaxAPI extends AjaxController {
         if ($_POST && $form->isValid()) {
             $clean = $form->getClean();
             if (($rtoken = $_SESSION['_staff']['reset-token'])) {
-                $_config = new Config('pwreset');
-                if ($_config->get($rtoken) != $thisstaff->getId())
-                    $errors['err'] =
-                        __('Invalid reset token. Logout and try again');
-                elseif (!($ts = $_config->lastModified($rtoken))
-                        || ($cfg->getPwResetWindow() < (time() - strtotime($ts))))
-                    $errors['err'] =
-                        __('Invalid reset token. Logout and try again');
+                if (ConfigItem::getValidResetTokenOwner($rtoken, $cfg->getPwResetWindow()) !== (string) $thisstaff->getId())
+                    $errors['err'] = __('Invalid reset token. Logout and try again');
                 if ($errors['err'])
                     unset($_SESSION['_staff']['reset-token']);
             }
