@@ -181,6 +181,19 @@ extends VerySimpleModel {
         return parent::save($this->dirty || $refetch);
     }
 
+    static function getValidResetTokenOwner($token, $window) {
+        if (!is_string($token) || $token === '')
+            return null;
+
+        $rows = static::objects()->filter([
+            'namespace' => 'pwreset',
+            'key' => $token,
+            'updated__gte' => SqlFunction::NOW()->minus(SqlInterval::SECOND($window)),
+        ])->values('key', 'value')->limit(1)->all();
+        // Tenant databases can use a case-insensitive collation for the key.
+        return isset($rows[0]) && $rows[0]['key'] === $token ? $rows[0]['value'] : null;
+    }
+
     // Clean password reset tokens that have expired
     static function cleanPwResets() {
         global $cfg;
