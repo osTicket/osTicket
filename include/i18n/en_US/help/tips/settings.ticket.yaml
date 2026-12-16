@@ -64,6 +64,13 @@ default_ticket_queue:
         Agents can also set their default queue in their Profile tab to
         override this setting.
 
+default_reply_to:
+    title: Default Reply Recipients
+    content: >
+        Choose the initial recipients for ticket replies. Agents can change
+        this selection for an individual reply. Each new reply starts with
+        the help desk default.
+
 default_priority:
     title: Default Priority
     content: >

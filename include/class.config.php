@@ -247,6 +247,7 @@ class OsticketConfig extends Config {
         'client_registration' => 'closed',
         'accept_unregistered_email' => true,
         'default_help_topic' => 0,
+        'default_reply_to' => 'all',
         'help_topic_sort_mode' => 'a',
         'client_verify_email' => 1,
         'allow_auth_tokens' => 1,
@@ -1089,6 +1090,10 @@ class OsticketConfig extends Config {
         return $this->get('default_ticket_queue', 1);
     }
 
+    function getDefaultReplyTo() {
+        return $this->get('default_reply_to');
+    }
+
     function hideStaffName() {
         return ($this->get('hide_staff_name'));
     }
@@ -1436,6 +1441,10 @@ class OsticketConfig extends Config {
         elseif (!CustomQueue::lookup($vars['default_ticket_queue']))
             $errors['default_ticket_queue'] = __("Select a default ticket queue");
 
+        if (!isset($vars['default_reply_to'])
+                || !in_array($vars['default_reply_to'], array('all', 'user', 'none'), true))
+            $errors['default_reply_to'] = __('Selection required');
+
         $this->updateAutoresponderSettings($vars, $errors);
         $this->updateAlertsSettings($vars, $errors);
 
@@ -1469,6 +1478,7 @@ class OsticketConfig extends Config {
             'allow_client_updates'=>isset($vars['allow_client_updates'])?1:0,
             'ticket_lock' => $vars['ticket_lock'],
             'default_ticket_queue'=>$vars['default_ticket_queue'],
+            'default_reply_to'=>$vars['default_reply_to'],
             'allow_external_images'=>isset($vars['allow_external_images'])?1:0,
         ));
     }
