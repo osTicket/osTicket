@@ -440,6 +440,23 @@ class Mail_Parse {
         return Charset::transcode($text, $charset, $encoding);
     }
 
+    // PEAR returns an array for repeated headers. Only associate the file
+    // with an inline image when all nonempty Content-IDs agree.
+    private static function attachmentContentId($header) {
+        $cid = false;
+        foreach ((array) $header as $value) {
+            if (!is_string($value))
+                return false;
+            $value = rtrim(ltrim(trim($value), '<'), '>');
+            if ($value === '')
+                continue;
+            if ($cid !== false && $cid !== $value)
+                return false;
+            $cid = $value;
+        }
+        return $cid;
+    }
+
     function getAttachments($part=null){
         $files = $matches = array();
 
@@ -530,9 +547,7 @@ class Mail_Parse {
             if(!$this->decode_bodies && $part->headers['content-transfer-encoding'])
                 $file['encoding'] = $part->headers['content-transfer-encoding'];
 
-            // Include Content-Id (for inline-images), stripping the <>
-            $file['cid'] = (isset($part->headers['content-id']))
-                ? rtrim(ltrim($part->headers['content-id'], '<'), '>') : false;
+            $file['cid'] = self::attachmentContentId($part->headers['content-id'] ?? null);
 
             return array($file);
         }

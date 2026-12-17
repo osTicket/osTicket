@@ -12,6 +12,47 @@ require_once INCLUDE_DIR.'class.thread.php';
 class TestMailParsing extends Test {
     var $name = "Mail parsing library tests";
 
+    function testAttachmentContentIds() {
+        $image = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=');
+        $cases = array(
+            'single' => array("Content-ID: <Logo@example.test>\r\n", 'Logo@example.test'),
+            'repeated' => array("Content-ID: <Logo@example.test>\r\n"
+                ."Content-Id: <Logo@example.test>\r\n", 'Logo@example.test'),
+            'empty then valid' => array("Content-ID: <>\r\n"
+                ."Content-ID: <Logo@example.test>\r\n", 'Logo@example.test'),
+            'reversed brackets' => array("Content-ID: >Logo@example.test<\r\n"
+                ."Content-ID: <Logo@example.test>\r\n", false),
+            'conflicting' => array("Content-ID: <Logo@example.test>\r\n"
+                ."Content-ID: <other@example.test>\r\n", false),
+            'missing' => array('', false),
+        );
+        foreach ($cases as $name => $case) {
+            list($headers, $expected) = $case;
+            $raw = "From: sender@example.test\r\n"
+                ."To: support@example.test\r\n"
+                ."MIME-Version: 1.0\r\n"
+                ."Content-Type: multipart/related; boundary=parts\r\n\r\n"
+                ."--parts\r\nContent-Type: text/html\r\n\r\n"
+                ."<p>Test</p><img src=\"cid:Logo@example.test\">\r\n"
+                ."--parts\r\nContent-Type: image/png\r\n"
+                ."Content-Disposition: inline; filename=\"logo.png\"\r\n"
+                .$headers
+                ."Content-Transfer-Encoding: base64\r\n\r\n"
+                .base64_encode($image)."\r\n--parts--\r\n";
+
+            $parser = new Mail_Parse($raw);
+            $this->assert($parser->decode(), "Unable to decode $name Content-ID");
+            $body = $parser->getPart($parser->getStruct(), 'text/html');
+            $this->assert(Format::getInlineImageCids($body) === array('Logo@example.test'),
+                "$name Content-ID changed the message body");
+            $files = $parser->getAttachments();
+            $this->assert(count($files) === 1, "$name Content-ID changed the attachment count");
+            $this->assert($files[0]['cid'] === $expected, "Unexpected $name Content-ID");
+            $this->assert($files[0]['name'] === 'logo.png' && $files[0]['data'] === $image,
+                "$name Content-ID changed the attachment");
+        }
+    }
+
     function testRecipients() {
         db_connect(new MockDbSource());
         $email = <<<EOF
