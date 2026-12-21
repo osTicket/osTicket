@@ -72,6 +72,12 @@ class DraftAjaxAPI extends AjaxController {
 
         # Fixup for expected multiple attachments
         $file = AttachmentFile::format($_FILES['file']);
+        if (!$file)
+            return Http::response(422,
+                JsonDataEncoder::encode(array(
+                    'error' => 'No file was uploaded',
+                )), 'application/json'
+            );
 
         // Allow one file at a time.
         if (count($file) > 1)
@@ -81,8 +87,24 @@ class DraftAjaxAPI extends AjaxController {
                 ))
             );
 
+        $file = array_values($file);
+        if (!empty($file[0]['error'])
+                || empty($file[0]['tmp_name'])
+                || !is_string($file[0]['tmp_name']))
+            return Http::response(422,
+                JsonDataEncoder::encode(array(
+                    'error' => $file[0]['error'] ?? 'Invalid file upload',
+                )), 'application/json'
+            );
+
         # Allow for data-uri uploaded files
         $fp = fopen($file[0]['tmp_name'], 'rb');
+        if (!$fp)
+            return Http::response(500,
+                JsonDataEncoder::encode(array(
+                    'error' => 'Unable to read uploaded file',
+                )), 'application/json'
+            );
         if (fread($fp, 5) == 'data:') {
             $data = 'data:';
             while ($block = fread($fp, 8192))
